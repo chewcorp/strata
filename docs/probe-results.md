@@ -11,7 +11,7 @@ One row per harness in the [RUNBOOK](https://github.com/chewcorp/strata-probe-sa
 | Codex cloud | unproven | unproven | unproven |
 | Devin | unproven | unproven | unproven |
 
-On Claude Code, the user's prompt text is on the prompt event (`prompt`), not on turn_end. turn_end includes `last_assistant_message`, the assistant reply, not the user's prompt.
+On Claude Code, the prompt event lists a `prompt` key and turn_end does not. The journal records the key, not the text. turn_end lists `last_assistant_message`, which is not a user-prompt key.
 On Claude Code, `other:post_compact` is harness event PostCompact.
 On Cursor, cloud agent, `other:tool_failure` is harness event postToolUseFailure.
 On Cursor, cloud agent, the config label is not the running harness. Lines labelled `claude` carry `cursor_version` and `CURSOR_` environment names, so they stay on this row and are not Claude Code evidence. Events by label: `claude` fired tool, turn_end; `cursor` fired tool, other:tool_failure, turn_end.

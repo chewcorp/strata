@@ -102,8 +102,10 @@ def payload(rows):
 def classify(rows):
     """File a journal under one RUNBOOK harness, or refuse.
 
-    shortcut: cloud is conversation_id and no start/end; editor is start/end
-    and no conversation_id. A session that mixes those fails closed.
+    shortcut: sessionStart and sessionEnd do not run for a Cursor cloud agent,
+    so a start or end event is the editor. conversation_id is on both, so it
+    does not separate them. A Cursor journal with neither lifecycle nor
+    conversation_id fails closed.
     """
     keys = payload(rows)
     events = {row.get("harness_event") for row in rows}
@@ -118,13 +120,13 @@ def classify(rows):
     if any(name.startswith(("CODEX_", "DEVIN_")) for name in names):
         die("journal names Codex or Devin; CLI, cloud and Devin are not separated here")
     if cursorish:
-        has_conversation = "conversation_id" in keys
+        # The probe records sessionStart as start and sessionEnd as end.
         has_lifecycle = any(row.get("event") in ("start", "end") for row in rows)
-        if has_conversation and not has_lifecycle:
-            return "Cursor, cloud agent"
-        if has_lifecycle and not has_conversation:
+        if has_lifecycle:
             return "Cursor, editor"
-        die("cursor journal matches neither the cloud shape nor the editor shape")
+        if "conversation_id" in keys:
+            return "Cursor, cloud agent"
+        die("cursor journal has neither a sessionStart/sessionEnd event nor conversation_id")
     if claudeish:
         return "Claude Code"
     die("journal matches no RUNBOOK harness")
@@ -270,13 +272,10 @@ def prompt_note(harness, rows):
         return None
     reply = ""
     if all("last_assistant_message" in (row.get("payload_keys") or []) for row in turns):
-        reply = (
-            " turn_end includes `last_assistant_message`, the assistant reply, "
-            "not the user's prompt."
-        )
+        reply = " turn_end lists `last_assistant_message`, which is not a user-prompt key."
     return (
-        "On %s, the user's prompt text is on the prompt event (`prompt`), not on turn_end.%s"
-        % (harness, reply)
+        "On %s, the prompt event lists a `prompt` key and turn_end does not. "
+        "The journal records the key, not the text.%s" % (harness, reply)
     )
 
 
@@ -353,7 +352,7 @@ def self_check():
         "event": "start",
         "harness": "cursor",
         "harness_event": "sessionStart",
-        "payload_keys": ["cursor_version"],
+        "payload_keys": ["conversation_id", "cursor_version", "session_id"],
         "env": ["CURSOR_VERSION"],
     })
     with tempfile.TemporaryDirectory() as directory:
@@ -399,31 +398,42 @@ def self_check():
         "transcript path present (body not inline); user prompt text absent",
         "transcript_path key present but empty; user prompt text absent",
         "not Claude Code evidence",
+        "lists a `prompt` key and turn_end does not",
+        "The journal records the key, not the text.",
         "No journal was passed for: Codex CLI; Codex cloud; Devin.",
         "| Cursor, editor | start | no turn_end |",
     ):
         if phrase not in text:
             die("self-check missing %r" % phrase)
+    if "the user's prompt text is on the prompt event" in text:
+        die("prompt note claims text the journal does not store")
     unproven_rows = [
         "| %s | unproven | unproven | unproven |" % harness
         for harness in ("Codex CLI", "Codex cloud", "Devin")
     ]
     if any(row not in text for row in unproven_rows):
         die("self-check missing an unproven row")
+    editor_kind = classify([{
+        "event": "start",
+        "payload_keys": ["cursor_version", "conversation_id", "session_id"],
+        "env": ["CURSOR_AGENT"],
+    }])
+    if editor_kind != "Cursor, editor":
+        die("editor lifecycle with conversation_id was %s" % editor_kind)
     caught = io.StringIO()
     with redirect_stderr(caught):
         try:
             classify([{
-                "event": "start",
-                "payload_keys": ["cursor_version", "conversation_id"],
+                "event": "tool",
+                "payload_keys": ["cursor_version"],
                 "env": ["CURSOR_AGENT"],
             }])
         except SystemExit:
             refused = True
         else:
             refused = False
-    if not refused or "neither the cloud shape nor the editor shape" not in caught.getvalue():
-        die("mixed cursor shape was classified")
+    if not refused or "neither a sessionStart/sessionEnd event nor conversation_id" not in caught.getvalue():
+        die("ambiguous cursor journal was classified")
 
 
 def main(argv):
