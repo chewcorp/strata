@@ -164,13 +164,24 @@ def events_cell(journals):
             grouped[extra].append(journal)
     bits = []
     for extra, group in grouped.items():
-        shas = ", ".join(short_sha(journal["commit"]) for journal in group)
-        bits.append("%s on %s" % (fmt_events(extra), shas))
+        shas = []
+        for journal in group:
+            label = short_sha(journal["commit"])
+            if label not in shas:
+                shas.append(label)
+        bits.append("%s on %s" % (fmt_events(extra), ", ".join(shas)))
     return "%s; also %s" % (fmt_events(common), "; ".join(bits))
 
 
 def has_prompt(row):
     return bool(set(row.get("payload_keys") or []) & PROMPT_KEYS)
+
+
+def scope(label, flags):
+    count = sum(flags)
+    if count == len(flags):
+        return label
+    return "%s on %d of %d turn_end events" % (label, count, len(flags))
 
 
 def turn_end_cell(rows):
@@ -181,23 +192,25 @@ def turn_end_cell(rows):
     paths = [bool(row.get("transcript_path")) for row in turns]
     key_present = ["transcript_path" in (row.get("payload_keys") or []) for row in turns]
     body = [bool(set(row.get("payload_keys") or []) & BODY_KEYS) for row in turns]
+    parts = []
     if any(body):
-        transcript = "transcript body key present"
-    elif all(paths):
-        transcript = "transcript path present (body not inline)"
-    elif not any(paths) and all(key_present):
-        transcript = "transcript_path key present but empty"
+        parts.append(scope("transcript body key present", body))
+    if all(paths) and not any(body):
+        parts.append("transcript path present (body not inline)")
     elif any(paths):
-        transcript = "transcript path present on %d of %d turn_end events" % (sum(paths), len(paths))
-    else:
-        transcript = "no transcript key"
+        parts.append(scope("transcript path present", paths))
+    empty = [key and not path for key, path in zip(key_present, paths)]
+    if any(empty):
+        parts.append(scope("transcript_path key present but empty", empty))
+    if not parts:
+        parts.append("no transcript key")
     if all(prompt):
         user = "user prompt text present"
     elif any(prompt):
-        user = "user prompt text present on %d of %d turn_end events" % (sum(prompt), len(prompt))
+        user = scope("user prompt text present", prompt)
     else:
         user = "user prompt text absent"
-    return "%s; %s" % (transcript, user)
+    return "%s; %s" % ("; ".join(parts), user)
 
 
 def journal_cell(journals):
@@ -434,6 +447,28 @@ def self_check():
             refused = False
     if not refused or "neither a sessionStart/sessionEnd event nor conversation_id" not in caught.getvalue():
         die("ambiguous cursor journal was classified")
+    repeated = events_cell([
+        {"commit": "b" * 40, "rows": [{"event": "tool"}, {"event": "turn_end"}, {"event": "other:tool_failure"}]},
+        {"commit": "b" * 40, "rows": [{"event": "tool"}, {"event": "turn_end"}, {"event": "other:tool_failure"}]},
+        {"commit": "a" * 40, "rows": [{"event": "tool"}, {"event": "turn_end"}]},
+    ])
+    if repeated != "tool, turn_end; also other:tool_failure on `bbbbbbbbbbbb`":
+        die("events cell repeated a commit: %s" % repeated)
+    mixed = turn_end_cell([
+        {"event": "turn_end", "payload_keys": ["transcript"], "transcript_path": None},
+        {"event": "turn_end", "payload_keys": ["transcript_path"], "transcript_path": "/x"},
+        {"event": "turn_end", "payload_keys": ["transcript_path"], "transcript_path": None},
+        {"event": "turn_end", "payload_keys": ["cwd"], "transcript_path": None},
+    ])
+    for phrase in (
+        "transcript body key present on 1 of 4 turn_end events",
+        "transcript path present on 1 of 4 turn_end events",
+        "transcript_path key present but empty on 1 of 4 turn_end events",
+    ):
+        if phrase not in mixed:
+            die("mixed turn_end was %s" % mixed)
+    if mixed.startswith("transcript body key present;"):
+        die("mixed turn_end overstated a body key")
 
 
 def main(argv):
