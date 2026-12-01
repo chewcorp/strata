@@ -276,6 +276,14 @@ def recorded_name_note(harness, rows):
     return "On %s, %s." % (harness, "; ".join(bits))
 
 
+def prompt_keys_present(rows):
+    found = set()
+    for row in rows:
+        found.update(set(row.get("payload_keys") or []) & PROMPT_KEYS)
+    order = ("prompt", "user_prompt", "userPrompt", "prompt_text")
+    return [key for key in order if key in found]
+
+
 def prompt_note(harness, rows):
     prompts = [row for row in rows if event_name(row) == "prompt"]
     turns = [row for row in rows if event_name(row) == "turn_end"]
@@ -283,12 +291,17 @@ def prompt_note(harness, rows):
         return None
     if not all(has_prompt(row) for row in prompts) or any(has_prompt(row) for row in turns):
         return None
+    present = prompt_keys_present(prompts)
+    if present == ["prompt"]:
+        listed = "a `prompt` key"
+    else:
+        listed = " and ".join("`%s`" % key for key in present)
     reply = ""
     if all("last_assistant_message" in (row.get("payload_keys") or []) for row in turns):
         reply = " turn_end lists `last_assistant_message`, which is not a user-prompt key."
     return (
-        "On %s, the prompt event lists a `prompt` key and turn_end does not. "
-        "The journal records the key, not the text.%s" % (harness, reply)
+        "On %s, the prompt event lists %s and turn_end does not. "
+        "The journal records the key, not the text.%s" % (harness, listed, reply)
     )
 
 
@@ -469,6 +482,16 @@ def self_check():
             die("mixed turn_end was %s" % mixed)
     if mixed.startswith("transcript body key present;"):
         die("mixed turn_end overstated a body key")
+    named = prompt_note("X", [
+        {"event": "prompt", "payload_keys": ["user_prompt"]},
+        {"event": "turn_end", "payload_keys": ["last_assistant_message"]},
+    ])
+    if named != (
+        "On X, the prompt event lists `user_prompt` and turn_end does not. "
+        "The journal records the key, not the text. "
+        "turn_end lists `last_assistant_message`, which is not a user-prompt key."
+    ):
+        die("prompt note named a key the journal does not have: %s" % named)
 
 
 def main(argv):
