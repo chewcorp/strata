@@ -1,13 +1,15 @@
 """Write one episodic correction per key.
 
 A repeat of a key raises ``count`` and appends a source. A writable trigger
-writes nothing. The only directory this module writes is the episodic bundle
-root declared in ``okf-core.toml``.
+writes nothing. Bundle writes stay inside the episodic bundle root from
+``okf-core.toml``. Entry locks live outside that bundle.
 """
 
 from __future__ import annotations
 
+import errno
 import fcntl
+import hashlib
 import json
 import os
 import re
@@ -275,8 +277,7 @@ def _apply(project: Path, root: Path, write: _Write) -> Recorded:
     destination = (root / f"{write.key}.md").resolve()
     if destination.parent != root.resolve():
         raise CaptureUsage("key escapes the episodic bundle")
-    lock_path = root / f".{write.key}.lock"
-    lock_fd = os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o600)
+    lock_fd = _open_lock(_lock_path(destination))
     try:
         fcntl.flock(lock_fd, fcntl.LOCK_EX)
         try:
@@ -285,6 +286,24 @@ def _apply(project: Path, root: Path, write: _Write) -> Recorded:
             fcntl.flock(lock_fd, fcntl.LOCK_UN)
     finally:
         os.close(lock_fd)
+
+
+def _lock_path(destination: Path) -> Path:
+    """Lock file outside the bundle, stable for this entry across calls."""
+    override = os.environ.get("STRATA_LOCK_DIR")
+    directory = Path(override) if override else Path.home() / ".cache" / "strata" / "locks"
+    directory.mkdir(parents=True, exist_ok=True)
+    digest = hashlib.sha256(str(destination).encode()).hexdigest()
+    return directory / digest
+
+
+def _open_lock(path: Path) -> int:
+    try:
+        return os.open(path, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+    except OSError as exc:
+        if exc.errno == errno.ELOOP:
+            raise CaptureUsage("refusing to follow a lock symlink") from exc
+        raise CaptureUsage(f"could not lock the episodic entry: {exc}") from exc
 
 
 def _apply_locked(project: Path, destination: Path, write: _Write) -> Recorded:

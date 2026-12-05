@@ -18,6 +18,7 @@ from strata.capture import (
     CaptureCall,
     CaptureUsage,
     Refused,
+    _lock_path,
     call_from_mapping,
     capture,
     format_report,
@@ -310,6 +311,7 @@ def test_edited_citations_are_left_unchanged(tmp_path: Path) -> None:
     edited = path.read_text(encoding="utf-8").replace("[^first-correction]", "")
     path.write_text(edited, encoding="utf-8")
     before = path.read_bytes()
+    bundle_before = _snapshot(tmp_path / "episodic", dotfiles=True)
 
     with pytest.raises(CaptureUsage):
         capture(
@@ -322,6 +324,7 @@ def test_edited_citations_are_left_unchanged(tmp_path: Path) -> None:
         )
 
     assert path.read_bytes() == before
+    assert _snapshot(tmp_path / "episodic", dotfiles=True) == bundle_before
 
 
 def test_second_capture_waits_while_the_entry_is_locked(tmp_path: Path) -> None:
@@ -334,7 +337,11 @@ def test_second_capture_waits_while_the_entry_is_locked(tmp_path: Path) -> None:
     queue = context.Queue()
     holder = context.Process(
         target=_hold_entry_lock,
-        args=(tmp_path / "episodic" / ".stacked-pr-merge-base.lock", held, release),
+        args=(
+            _lock_path((tmp_path / "episodic" / "stacked-pr-merge-base.md").resolve()),
+            held,
+            release,
+        ),
     )
     worker = context.Process(
         target=_capture_repeat,
@@ -355,6 +362,20 @@ def test_second_capture_waits_while_the_entry_is_locked(tmp_path: Path) -> None:
         "first-correction",
         "repeat-correction",
     ]
+
+
+def test_lock_symlink_does_not_create_an_outside_file(tmp_path: Path) -> None:
+    config = _project(tmp_path)
+    outside = tmp_path / "outside-lock"
+    destination = (tmp_path / "episodic" / "stacked-pr-merge-base.md").resolve()
+    link = _lock_path(destination)
+    link.symlink_to(outside)
+
+    with pytest.raises(CaptureUsage):
+        capture(config, _explicit())
+
+    assert not outside.exists()
+    assert not destination.exists()
 
 
 def test_bad_key_and_symlink_write_nothing(tmp_path: Path) -> None:
@@ -433,12 +454,22 @@ def _document(path: Path) -> tuple[dict, str]:
     return yaml.safe_load(front), body
 
 
-def _snapshot(root: Path) -> dict[str, bytes]:
+def _snapshot(root: Path, *, dotfiles: bool = False) -> dict[str, bytes]:
     found: dict[str, bytes] = {}
     for path in root.rglob("*"):
-        if path.is_file() and not path.name.startswith("."):
-            found[path.relative_to(root).as_posix()] = path.read_bytes()
+        if not path.is_file():
+            continue
+        if not dotfiles and path.name.startswith("."):
+            continue
+        found[path.relative_to(root).as_posix()] = path.read_bytes()
     return found
+
+
+@pytest.fixture(autouse=True)
+def _isolate_locks(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    directory = tmp_path / "locks"
+    directory.mkdir()
+    monkeypatch.setenv("STRATA_LOCK_DIR", str(directory))
 
 
 def _okf(config: Path, bundle: str) -> subprocess.CompletedProcess[str]:
