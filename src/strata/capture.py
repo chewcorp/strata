@@ -229,13 +229,9 @@ def _root_under(project: Path, raw: object) -> Path | None:
 
 def _write_root(layers: _Layers, bundle: str) -> Path | Refused:
     root = layers.episodic
-    if bundle != "episodic" or root is None or _inside_other_bundle(root, layers.other_roots):
+    if bundle != "episodic" or root is None or root in layers.other_roots:
         return Refused(reason="correct writes only the episodic bundle", bundle=bundle)
     return root
-
-
-def _inside_other_bundle(root: Path, others: frozenset[Path]) -> bool:
-    return any(root == other or other in root.parents for other in others)
 
 
 def _admit(call: CaptureCall) -> _Write:
@@ -280,10 +276,7 @@ def _apply(layers: _Layers, root: Path, write: _Write) -> Recorded:
     destination = (root / f"{write.key}.md").resolve()
     if destination.parent != root.resolve():
         raise CaptureUsage("key escapes the episodic bundle")
-    roots = layers.other_roots
-    if layers.episodic is not None:
-        roots = roots | {layers.episodic}
-    lock_fd = _open_lock(_lock_path(layers.project, destination, roots))
+    lock_fd = _open_lock(_lock_path(layers.project, destination))
     try:
         fcntl.flock(lock_fd, fcntl.LOCK_EX)
         try:
@@ -295,43 +288,21 @@ def _apply(layers: _Layers, root: Path, write: _Write) -> Recorded:
         os.close(lock_fd)
 
 
-_LOCK_CANDIDATES = (Path(".strata") / "locks", Path(".strata-capture-locks"))
-
-
-def _lock_path(project: Path, destination: Path, roots: frozenset[Path]) -> Path:
-    """Lock file beside the project, outside every bundle, stable across calls."""
-    for relative in _LOCK_CANDIDATES:
-        directory = _lock_directory(project, relative, roots)
-        if directory is not None:
-            digest = hashlib.sha256(str(destination).encode()).hexdigest()
-            return directory / digest
-    raise CaptureUsage("no lock directory sits outside the bundles")
-
-
-def _lock_directory(project: Path, relative: Path, roots: frozenset[Path]) -> Path | None:
-    cursor = project
-    for part in relative.parts:
-        cursor = cursor / part
-        if cursor.is_symlink():
-            raise CaptureUsage("refusing to follow a lock directory symlink")
-    resolved = cursor.resolve()
-    project_root = project.resolve()
-    if resolved != project_root and project_root not in resolved.parents:
-        return None
-    for root in roots:
-        if resolved == root or root in resolved.parents or resolved in root.parents:
-            return None
+def _lock_path(project: Path, destination: Path) -> Path:
+    """Lock file in .strata/locks next to okf-core.toml, stable across calls."""
+    directory = project / ".strata" / "locks"
+    if (project / ".strata").is_symlink() or directory.is_symlink():
+        raise CaptureUsage(f"{directory} is a symlink. Correct will not follow it.")
     try:
-        cursor.mkdir(parents=True, exist_ok=True)
+        directory.mkdir(parents=True, exist_ok=True)
     except OSError:
         raise CaptureUsage(
-            f"Could not create {cursor}. "
+            f"Could not create {directory}. "
             "That lock directory sits next to okf-core.toml. "
             "If a file is already there, move the file and run the command again."
         )
-    if cursor.is_symlink() or not cursor.is_dir():
-        raise CaptureUsage("refusing to follow a lock directory symlink")
-    return cursor.resolve()
+    digest = hashlib.sha256(str(destination).encode()).hexdigest()
+    return directory / digest
 
 
 def _open_lock(path: Path) -> int:

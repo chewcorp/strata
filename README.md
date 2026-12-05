@@ -14,7 +14,7 @@ okf validate --config fixtures/okf-core.toml --bundle episodic
 okf validate --config fixtures/okf-core.toml --bundle empirical
 ```
 
-`strata correct` writes one correction into the episodic bundle named in that config. A second call with the same `--key` raises `count` and appends a source. `--trigger writable` writes nothing and prints a refusal. The command writes bundle files only in that episodic bundle. It keeps entry locks in `.strata/locks` next to `okf-core.toml`. When that path would sit inside a bundle, the locks are `.strata-capture-locks` instead.
+`strata correct` writes one correction into the episodic bundle named in that config. A second call with the same `--key` raises `count` and appends a source. `--trigger writable` writes nothing and prints a refusal. The command writes bundle files only in that episodic bundle. It keeps entry locks in `.strata/locks` next to `okf-core.toml`.
 
 ```sh
 pip install -e .

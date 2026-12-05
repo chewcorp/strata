@@ -1,6 +1,5 @@
 # Runtime entry locks for strata capture. Not bundle content.
 .strata/locks/
-.strata-capture-locks/
 
 # Byte-compiled / optimized / DLL files
 __pycache__/

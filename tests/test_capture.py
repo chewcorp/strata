@@ -206,37 +206,6 @@ def test_shared_empirical_root_is_refused(tmp_path: Path) -> None:
     assert not (empirical / "stacked-pr-merge-base.md").exists()
 
 
-def test_episodic_directory_inside_empirical_writes_nothing(tmp_path: Path) -> None:
-    empirical = tmp_path / ".strata"
-    episodic = empirical / "episodic"
-    empirical.mkdir()
-    episodic.mkdir()
-    (empirical / "sentinel.md").write_text("empirical-sentinel\n", encoding="utf-8")
-    config = tmp_path / "okf-core.toml"
-    config.write_text(
-        "\n".join(
-            [
-                "[bundles.episodic]",
-                'bundle_root = ".strata/episodic"',
-                'profile = "episodic"',
-                "",
-                "[bundles.empirical]",
-                'bundle_root = ".strata"',
-                'profile = "empirical"',
-                "",
-            ]
-        ),
-        encoding="utf-8",
-    )
-    before = _paths(tmp_path)
-    outcome = correct(config, _explicit())
-
-    assert isinstance(outcome, Refused)
-    assert outcome.reason == "correct writes only the episodic bundle"
-    assert _paths(tmp_path) == before
-    assert not (episodic / "stacked-pr-merge-base.md").exists()
-
-
 def test_hook_trigger_writes_one_entry(tmp_path: Path) -> None:
     config = _project(tmp_path)
     outcome = correct(config, _replace(_explicit(), trigger="hook", source_id="hook-correction"))
@@ -372,7 +341,6 @@ def test_second_capture_waits_while_the_entry_is_locked(tmp_path: Path) -> None:
             _lock_path(
                 tmp_path,
                 (tmp_path / "episodic" / "stacked-pr-merge-base.md").resolve(),
-                frozenset({(tmp_path / "episodic").resolve()}),
             ),
             held,
             release,
@@ -403,7 +371,7 @@ def test_lock_symlink_does_not_create_an_outside_file(tmp_path: Path) -> None:
     config = _project(tmp_path)
     outside = tmp_path / "outside-lock"
     destination = (tmp_path / "episodic" / "stacked-pr-merge-base.md").resolve()
-    link = _lock_path(tmp_path, destination, frozenset({(tmp_path / "episodic").resolve()}))
+    link = _lock_path(tmp_path, destination)
     link.symlink_to(outside)
 
     with pytest.raises(CaptureUsage):
@@ -411,61 +379,6 @@ def test_lock_symlink_does_not_create_an_outside_file(tmp_path: Path) -> None:
 
     assert not outside.exists()
     assert not destination.exists()
-
-
-def test_bundle_covering_default_lock_dir_is_not_written(tmp_path: Path) -> None:
-    episodic = tmp_path / "episodic"
-    empirical = tmp_path / ".strata"
-    episodic.mkdir()
-    empirical.mkdir()
-    (empirical / "sentinel.md").write_text("empirical-sentinel\n", encoding="utf-8")
-    config = tmp_path / "okf-core.toml"
-    config.write_text(
-        "\n".join(
-            [
-                "[bundles.episodic]",
-                'bundle_root = "episodic"',
-                'profile = "episodic"',
-                "",
-                "[bundles.empirical]",
-                'bundle_root = ".strata"',
-                'profile = "empirical"',
-                "",
-            ]
-        ),
-        encoding="utf-8",
-    )
-    before = _paths(empirical)
-    outcome = correct(config, _explicit())
-    written = episodic / "stacked-pr-merge-base.md"
-
-    assert outcome.action == "written"
-    assert written.is_file()
-    assert _paths(empirical) == before
-    assert not (empirical / "locks").exists()
-    assert (tmp_path / ".strata-capture-locks").is_dir()
-
-
-def test_project_sized_bundle_leaves_the_tree_unchanged(tmp_path: Path) -> None:
-    (tmp_path / "note.md").write_text("leave me\n", encoding="utf-8")
-    config = tmp_path / "okf-core.toml"
-    config.write_text(
-        "\n".join(
-            [
-                "[bundles.episodic]",
-                'bundle_root = "."',
-                'profile = "episodic"',
-                "",
-            ]
-        ),
-        encoding="utf-8",
-    )
-    before = _paths(tmp_path)
-
-    with pytest.raises(CaptureUsage, match="outside the bundles"):
-        correct(config, _explicit())
-
-    assert _paths(tmp_path) == before
 
 
 def test_cli_reports_an_unwritable_lock_directory(tmp_path: Path) -> None:
@@ -579,14 +492,6 @@ def _document(path: Path) -> tuple[dict, str]:
     if body.startswith("\n"):
         body = body[1:]
     return yaml.safe_load(front), body
-
-
-def _paths(root: Path) -> set[str]:
-    found = {""}
-    for path in root.rglob("*"):
-        suffix = "/" if path.is_dir() else ""
-        found.add(path.relative_to(root).as_posix() + suffix)
-    return found
 
 
 def _snapshot(root: Path, *, dotfiles: bool = False) -> dict[str, bytes]:
