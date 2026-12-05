@@ -134,10 +134,10 @@ class _Layers:
 def call_from_mapping(data: Mapping[str, Any]) -> CaptureCall:
     """Parse one transcript record. Extra keys are ignored."""
     if not isinstance(data, Mapping):
-        raise CaptureUsage("capture record must be an object")
+        raise CaptureUsage("correction record must be an object")
     trigger = data.get("trigger")
     if not isinstance(trigger, str) or trigger == "":
-        raise CaptureUsage("capture record needs a trigger")
+        raise CaptureUsage("correction record needs a trigger")
     fields: dict[str, str] = {}
     for name in _TEXT_FIELDS:
         value = data.get(name, "")
@@ -150,8 +150,8 @@ def call_from_mapping(data: Mapping[str, Any]) -> CaptureCall:
     return CaptureCall(trigger=trigger, bundle=bundle, **fields)
 
 
-def capture(config_path: str | Path, call: CaptureCall) -> Recorded | Refused:
-    """Record ``call`` into the episodic bundle, or refuse it.
+def correct(config_path: str | Path, call: CaptureCall) -> Recorded | Refused:
+    """Record one correction into the episodic bundle, or refuse it.
 
     A writable trigger returns a refusal and does not read or write the
     bundle. Any other trigger that is not ``explicit`` or ``hook`` raises
@@ -170,9 +170,9 @@ def capture(config_path: str | Path, call: CaptureCall) -> Recorded | Refused:
 
 
 def format_report(outcome: Recorded | Refused) -> str:
-    """Render a capture result. The text has no trigger body and no actor."""
+    """Render a correction result. The text has no trigger body and no actor."""
     if isinstance(outcome, Refused):
-        lines = ["capture: refused", f"reason: {outcome.reason}"]
+        lines = ["correct: refused", f"reason: {outcome.reason}"]
         if outcome.trigger is not None:
             lines.append(f"trigger: {outcome.trigger}")
         if outcome.bundle is not None:
@@ -181,7 +181,7 @@ def format_report(outcome: Recorded | Refused) -> str:
         return "\n".join(lines) + "\n"
     if isinstance(outcome, Recorded):
         return (
-            f"capture: {outcome.action}\n"
+            f"correct: {outcome.action}\n"
             f"key: {outcome.key}\n"
             f"count: {outcome.count}\n"
             f"path: {outcome.path}\n"
@@ -230,7 +230,7 @@ def _root_under(project: Path, raw: object) -> Path | None:
 def _write_root(layers: _Layers, bundle: str) -> Path | Refused:
     root = layers.episodic
     if bundle != "episodic" or root is None or root in layers.other_roots:
-        return Refused(reason="capture writes only the episodic bundle", bundle=bundle)
+        return Refused(reason="correct writes only the episodic bundle", bundle=bundle)
     return root
 
 
@@ -392,7 +392,7 @@ def _load(path: Path, key: str) -> _Entry:
         raise CaptureUsage("episodic entry can no longer take a repeat")
     generated = data.get("generated")
     if not isinstance(generated, dict) or generated.get("by") != GENERATED_BY:
-        raise CaptureUsage("episodic entry was not written by strata capture")
+        raise CaptureUsage("episodic entry was not written by process:strata-capture")
     generated_at = generated.get("at")
     if not isinstance(generated_at, str):
         raise CaptureUsage("episodic entry generated.at is not a timestamp")

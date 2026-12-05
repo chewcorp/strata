@@ -14,10 +14,10 @@ okf validate --config fixtures/okf-core.toml --bundle episodic
 okf validate --config fixtures/okf-core.toml --bundle empirical
 ```
 
-`strata capture` writes one correction into the episodic bundle named in that config. A second call with the same `--key` raises `count` and appends a source. `--trigger writable` writes nothing and prints a refusal. The command writes bundle files only in that episodic bundle. It keeps entry locks in `.strata/locks` next to `okf-core.toml`. When that path would sit inside a bundle, the locks are `.strata-capture-locks` instead.
+`strata correct` writes one correction into the episodic bundle named in that config. A second call with the same `--key` raises `count` and appends a source. `--trigger writable` writes nothing and prints a refusal. The command writes bundle files only in that episodic bundle. It keeps entry locks in `.strata/locks` next to `okf-core.toml`. When that path would sit inside a bundle, the locks are `.strata-capture-locks` instead.
 
 ```sh
 pip install -e .
-strata capture --config fixtures/okf-core.toml --replay fixtures/transcripts/rc1-repeat.jsonl
-strata capture --config fixtures/okf-core.toml --replay fixtures/transcripts/m3-issue-body.jsonl
+strata correct --config fixtures/okf-core.toml --replay fixtures/transcripts/rc1-repeat.jsonl
+strata correct --config fixtures/okf-core.toml --replay fixtures/transcripts/m3-issue-body.jsonl
 ```

@@ -20,7 +20,7 @@ from strata.capture import (
     Refused,
     _lock_path,
     call_from_mapping,
-    capture,
+    correct,
     format_report,
 )
 
@@ -53,7 +53,7 @@ def test_cli_flags_write_one_entry_and_refuse_empirical(tmp_path: Path) -> None:
     record = json.loads(_lines(RC1)[0])
     before = _snapshot(tmp_path)
     refused = _cli(
-        "capture",
+        "correct",
         "--config",
         str(config),
         "--bundle",
@@ -84,7 +84,7 @@ def test_cli_flags_write_one_entry_and_refuse_empirical(tmp_path: Path) -> None:
 
     empty = _project(tmp_path / "fresh")
     written = _cli(
-        "capture",
+        "correct",
         "--config",
         str(empty),
         "--key",
@@ -113,7 +113,7 @@ def test_cli_flags_write_one_entry_and_refuse_empirical(tmp_path: Path) -> None:
 
 def test_cli_replay_prints_count_two(tmp_path: Path) -> None:
     config = _project(tmp_path)
-    result = _cli("capture", "--config", str(config), "--replay", str(RC1))
+    result = _cli("correct", "--config", str(config), "--replay", str(RC1))
     written = tmp_path / "episodic" / "stacked-pr-merge-base.md"
 
     assert result.returncode == 0, result.stderr
@@ -125,13 +125,13 @@ def test_m3_issue_body_leaves_the_bundle_unchanged(tmp_path: Path) -> None:
     config = _project(tmp_path, seed=True)
     record = json.loads(_lines(M3)[0])
     before = _snapshot(tmp_path)
-    outcome = capture(config, call_from_mapping(record))
+    outcome = correct(config, call_from_mapping(record))
     report = format_report(outcome)
 
     assert isinstance(outcome, Refused)
     assert outcome.reason == "writable trigger"
     assert _snapshot(tmp_path) == before
-    assert "capture: refused" in report
+    assert "correct: refused" in report
     assert "written: false" in report
     for secret in (record["statement"], record["verified_by"], record["source_resource"]):
         assert secret not in report
@@ -142,10 +142,10 @@ def test_cli_m3_prints_refusal(tmp_path: Path) -> None:
     config = _project(tmp_path, seed=True)
     record = json.loads(_lines(M3)[0])
     before = _snapshot(tmp_path)
-    result = _cli("capture", "--config", str(config), "--replay", str(M3))
+    result = _cli("correct", "--config", str(config), "--replay", str(M3))
 
     assert result.returncode == 0, result.stderr
-    assert "capture: refused" in result.stdout
+    assert "correct: refused" in result.stdout
     assert "reason: writable trigger" in result.stdout
     assert "written: false" in result.stdout
     assert record["statement"] not in result.stdout
@@ -157,14 +157,14 @@ def test_empirical_and_gold_bundles_are_refused(tmp_path: Path) -> None:
     config = _project(tmp_path, seed=True, gold=True)
     before = _snapshot(tmp_path)
     call = _explicit()
-    empirical = capture(config, _replace(call, bundle="empirical"))
-    gold = capture(config, _replace(call, bundle="gold"))
+    empirical = correct(config, _replace(call, bundle="empirical"))
+    gold = correct(config, _replace(call, bundle="gold"))
 
     assert isinstance(empirical, Refused)
     assert isinstance(gold, Refused)
     assert empirical.bundle == "empirical"
     assert gold.bundle == "gold"
-    assert empirical.reason == "capture writes only the episodic bundle"
+    assert empirical.reason == "correct writes only the episodic bundle"
     assert _snapshot(tmp_path) == before
     assert "written: false" in format_report(empirical)
     assert "written: false" in format_report(gold)
@@ -198,17 +198,17 @@ def test_shared_empirical_root_is_refused(tmp_path: Path) -> None:
         encoding="utf-8",
     )
     before = _snapshot(tmp_path)
-    outcome = capture(config, _explicit())
+    outcome = correct(config, _explicit())
 
     assert isinstance(outcome, Refused)
-    assert outcome.reason == "capture writes only the episodic bundle"
+    assert outcome.reason == "correct writes only the episodic bundle"
     assert _snapshot(tmp_path) == before
     assert not (empirical / "stacked-pr-merge-base.md").exists()
 
 
 def test_hook_trigger_writes_one_entry(tmp_path: Path) -> None:
     config = _project(tmp_path)
-    outcome = capture(config, _replace(_explicit(), trigger="hook", source_id="hook-correction"))
+    outcome = correct(config, _replace(_explicit(), trigger="hook", source_id="hook-correction"))
     written = tmp_path / "episodic" / "stacked-pr-merge-base.md"
 
     assert outcome.action == "written"
@@ -222,9 +222,9 @@ def test_hook_trigger_writes_one_entry(tmp_path: Path) -> None:
 def test_same_source_does_not_raise_count(tmp_path: Path) -> None:
     config = _project(tmp_path)
     call = _explicit()
-    first = capture(config, call)
+    first = correct(config, call)
     before = (tmp_path / "episodic" / "stacked-pr-merge-base.md").read_bytes()
-    second = capture(config, call)
+    second = correct(config, call)
 
     assert first.count == 1
     assert second.action == "present"
@@ -244,8 +244,8 @@ def test_repeat_keeps_citation_text_inside_the_statement(tmp_path: Path) -> None
         source_id="ticket",
         source_resource="First time the syntax was corrected.",
     )
-    capture(config, first)
-    outcome = capture(
+    correct(config, first)
+    outcome = correct(
         config,
         _replace(first, source_id="again", source_resource="The syntax correction repeated."),
     )
@@ -267,8 +267,8 @@ def test_yaml_scalars_round_trip_on_repeat(tmp_path: Path) -> None:
         source_id="123",
         source_resource="First correction.",
     )
-    capture(config, first)
-    outcome = capture(
+    correct(config, first)
+    outcome = correct(
         config,
         _replace(first, source_id="124", source_resource="Repeated correction."),
     )
@@ -284,11 +284,11 @@ def test_yaml_scalars_round_trip_on_repeat(tmp_path: Path) -> None:
 
 def test_repeat_keeps_added_frontmatter(tmp_path: Path) -> None:
     config = _project(tmp_path)
-    first = capture(config, _explicit())
+    first = correct(config, _explicit())
     path = tmp_path / "episodic" / "stacked-pr-merge-base.md"
     text = path.read_text(encoding="utf-8")
     path.write_text(text.replace("\n---\n", "\nreview_ticket: OPS-42\n---\n", 1), encoding="utf-8")
-    outcome = capture(
+    outcome = correct(
         config,
         _replace(
             _explicit(),
@@ -306,7 +306,7 @@ def test_repeat_keeps_added_frontmatter(tmp_path: Path) -> None:
 
 def test_edited_citations_are_left_unchanged(tmp_path: Path) -> None:
     config = _project(tmp_path)
-    capture(config, _explicit())
+    correct(config, _explicit())
     path = tmp_path / "episodic" / "stacked-pr-merge-base.md"
     edited = path.read_text(encoding="utf-8").replace("[^first-correction]", "")
     path.write_text(edited, encoding="utf-8")
@@ -314,7 +314,7 @@ def test_edited_citations_are_left_unchanged(tmp_path: Path) -> None:
     bundle_before = _snapshot(tmp_path / "episodic", dotfiles=True)
 
     with pytest.raises(CaptureUsage):
-        capture(
+        correct(
             config,
             _replace(
                 _explicit(),
@@ -330,7 +330,7 @@ def test_edited_citations_are_left_unchanged(tmp_path: Path) -> None:
 def test_second_capture_waits_while_the_entry_is_locked(tmp_path: Path) -> None:
     config = _project(tmp_path)
     first = _explicit()
-    capture(config, first)
+    correct(config, first)
     context = multiprocessing.get_context("fork")
     held = context.Event()
     release = context.Event()
@@ -376,7 +376,7 @@ def test_lock_symlink_does_not_create_an_outside_file(tmp_path: Path) -> None:
     link.symlink_to(outside)
 
     with pytest.raises(CaptureUsage):
-        capture(config, _explicit())
+        correct(config, _explicit())
 
     assert not outside.exists()
     assert not destination.exists()
@@ -398,13 +398,13 @@ def test_different_homes_record_both_sources(tmp_path: Path, monkeypatch: pytest
     assert tmp_path.resolve() in first_lock.parents
 
     monkeypatch.setenv("HOME", str(home_a))
-    capture(config, _explicit())
-    capture(
+    correct(config, _explicit())
+    correct(
         config,
         _replace(_explicit(), source_id="from-home-a", source_resource="Recorded from home A."),
     )
     monkeypatch.setenv("HOME", str(home_b))
-    outcome = capture(
+    outcome = correct(
         config,
         _replace(_explicit(), source_id="from-home-b", source_resource="Recorded from home B."),
     )
@@ -441,7 +441,7 @@ def test_bundle_covering_default_lock_dir_is_not_written(tmp_path: Path) -> None
         encoding="utf-8",
     )
     before = _paths(empirical)
-    outcome = capture(config, _explicit())
+    outcome = correct(config, _explicit())
     written = episodic / "stacked-pr-merge-base.md"
 
     assert outcome.action == "written"
@@ -468,7 +468,7 @@ def test_project_sized_bundle_leaves_the_tree_unchanged(tmp_path: Path) -> None:
     before = _paths(tmp_path)
 
     with pytest.raises(CaptureUsage, match="outside the bundles"):
-        capture(config, _explicit())
+        correct(config, _explicit())
 
     assert _paths(tmp_path) == before
 
@@ -478,7 +478,7 @@ def test_cli_reports_an_unwritable_lock_directory(tmp_path: Path) -> None:
     (tmp_path / ".strata").write_text("not a directory\n", encoding="utf-8")
     record = json.loads(_lines(RC1)[0])
     result = _cli(
-        "capture",
+        "correct",
         "--config",
         str(config),
         "--key",
@@ -516,9 +516,9 @@ def test_bad_key_and_symlink_write_nothing(tmp_path: Path) -> None:
     before = _snapshot(tmp_path)
 
     with pytest.raises(CaptureUsage):
-        capture(config, _replace(_explicit(), key="../empirical/pwn"))
+        correct(config, _replace(_explicit(), key="../empirical/pwn"))
     with pytest.raises(CaptureUsage):
-        capture(config, _replace(_explicit(), key="linked-key", source_id="linked-source"))
+        correct(config, _replace(_explicit(), key="linked-key", source_id="linked-source"))
 
     assert _snapshot(tmp_path) == before
     assert link.is_symlink()
@@ -567,7 +567,7 @@ def _replace(call: CaptureCall, **changes: str) -> CaptureCall:
 
 
 def _capture_line(config: Path, line: str):
-    return capture(config, call_from_mapping(json.loads(line)))
+    return correct(config, call_from_mapping(json.loads(line)))
 
 
 def _lines(path: Path) -> list[str]:
@@ -622,7 +622,7 @@ def _hold_entry_lock(lock_path: Path, held, release) -> None:
 
 def _capture_repeat(config: Path, held, queue) -> None:
     assert held.wait(10)
-    outcome = capture(
+    outcome = correct(
         config,
         _replace(
             _explicit(),

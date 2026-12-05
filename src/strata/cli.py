@@ -7,35 +7,35 @@ import json
 import sys
 from pathlib import Path
 
-from strata.capture import CaptureUsage, call_from_mapping, capture, format_report
+from strata.capture import CaptureUsage, call_from_mapping, correct, format_report
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="strata")
     sub = parser.add_subparsers(dest="command", required=True)
-    capture_parser = sub.add_parser("capture", help="record one episodic correction")
-    capture_parser.add_argument("--config", required=True, type=Path)
-    capture_parser.add_argument("--replay", type=Path)
-    capture_parser.add_argument("--bundle", default="episodic")
-    capture_parser.add_argument("--key")
-    capture_parser.add_argument("--trigger")
-    capture_parser.add_argument("--title", default="")
-    capture_parser.add_argument("--description", default="")
-    capture_parser.add_argument("--statement", default="")
-    capture_parser.add_argument("--source-id", default="")
-    capture_parser.add_argument("--source-resource", default="")
-    capture_parser.add_argument("--verified-by", default="")
-    capture_parser.add_argument("--at", default="")
+    correct_parser = sub.add_parser("correct", help="record one episodic correction")
+    correct_parser.add_argument("--config", required=True, type=Path)
+    correct_parser.add_argument("--replay", type=Path)
+    correct_parser.add_argument("--bundle", default="episodic")
+    correct_parser.add_argument("--key")
+    correct_parser.add_argument("--trigger")
+    correct_parser.add_argument("--title", default="")
+    correct_parser.add_argument("--description", default="")
+    correct_parser.add_argument("--statement", default="")
+    correct_parser.add_argument("--source-id", default="")
+    correct_parser.add_argument("--source-resource", default="")
+    correct_parser.add_argument("--verified-by", default="")
+    correct_parser.add_argument("--at", default="")
     args = parser.parse_args(argv)
     try:
         if args.replay is not None:
             if args.key is not None or args.trigger is not None:
-                raise CaptureUsage("pass either --replay or one capture")
+                raise CaptureUsage("pass either --replay or one correction")
             sys.stdout.write(_replay(args.config, args.replay))
             return 0
         if args.key is None or args.trigger is None:
             raise CaptureUsage("pass --replay, or pass --key and --trigger")
-        outcome = capture(
+        outcome = correct(
             args.config,
             call_from_mapping(
                 {
@@ -71,7 +71,7 @@ def _replay(config: Path, transcript: Path) -> str:
             data = json.loads(line)
         except json.JSONDecodeError as exc:
             raise CaptureUsage(f"line {line_number} is not JSON: {exc}") from exc
-        reports.append(format_report(capture(config, call_from_mapping(data))))
+        reports.append(format_report(correct(config, call_from_mapping(data))))
     if not reports:
-        raise CaptureUsage("transcript has no capture records")
+        raise CaptureUsage("transcript has no correction records")
     return "".join(reports)
