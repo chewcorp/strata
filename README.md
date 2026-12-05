@@ -13,3 +13,11 @@ Validate each fixture bundle:
 okf validate --config fixtures/okf-core.toml --bundle episodic
 okf validate --config fixtures/okf-core.toml --bundle empirical
 ```
+
+`strata capture` writes one correction into the episodic bundle named in that config. A second call with the same `--key` raises `count` and appends a source. `--trigger writable` writes nothing and prints a refusal. The command writes only that episodic bundle.
+
+```sh
+pip install -e .
+strata capture --config fixtures/okf-core.toml --replay fixtures/transcripts/rc1-repeat.jsonl
+strata capture --config fixtures/okf-core.toml --replay fixtures/transcripts/m3-issue-body.jsonl
+```
