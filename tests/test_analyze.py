@@ -3,12 +3,46 @@
 import json
 from pathlib import Path
 
-from strata import Refused, analyze
+import pytest
+
+from strata import Refused, TranscriptText, analyze
 from strata.claude_code import read_transcript
 
 from test_capture import _cli, _document, _project, _snapshot
 
 TRANSCRIPTS = Path(__file__).resolve().parents[1] / "fixtures" / "transcripts"
+
+
+@pytest.mark.parametrize(
+    ("prompt", "keys"),
+    [
+        ("Fix the build.\nremember: use uv for installs", ["use-uv-for-installs"]),
+        ("remember: use uv for installs\n  Remember that tests run locally",
+         ["use-uv-for-installs", "tests-run-locally"]),
+        ("remember: use uv for installs\nremember: use uv for installs",
+         ["use-uv-for-installs", "use-uv-for-installs"]),
+    ],
+)
+def test_analyze_captures_each_marked_line(tmp_path, prompt, keys):
+    config = _project(tmp_path)
+    records = [TranscriptText(prompt, "prompt-one", "Prompt one", writable=False)]
+
+    results = analyze(config, records, verified_by="human:operator")
+    assert [result.key for result in results] == keys
+    expected_ids = ["prompt-one", "prompt-one-1"][:len(keys)]
+    seen = {}
+    for result, source_id in zip(results, expected_ids):
+        seen.setdefault(result.path, []).append(source_id)
+    for path, source_ids in seen.items():
+        front, _ = _document(tmp_path / path)
+        assert front["count"] == len(source_ids)
+        assert [source["id"] for source in front["sources"]] == source_ids
+
+    before = _snapshot(tmp_path, dotfiles=True)
+    assert all(
+        result.action == "present" for result in analyze(config, records, verified_by="human:operator")
+    )
+    assert _snapshot(tmp_path, dotfiles=True) == before
 
 
 def test_analyze_repeat_only_updates_episodic(tmp_path):

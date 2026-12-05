@@ -29,8 +29,8 @@ Run `analyze` on a finished, trusted Claude Code JSONL transcript (usually
 strata analyze /path/to/session.jsonl --config okf-core.toml --verified-by human:you
 ```
 
-Start a correction with `remember:` or `remember that` and put the correction
-on that line. The pass records the person's marked corrections in episodic
+Start any prompt line with `remember:` or `remember that` and put the correction
+on that same line. The pass records the person's marked corrections in episodic
 only, adds a source for each occurrence, and leaves existing sources unchanged
 on rerun. Marked tool output reports a refusal without writing. The Python
 `strata.analyze` function accepts reader-supplied `TranscriptText` records;

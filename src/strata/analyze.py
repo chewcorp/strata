@@ -9,6 +9,7 @@ from pathlib import Path
 from strata.capture import CaptureCall, Recorded, Refused, correct
 
 _MARKER = re.compile(r"\bremember(?::|[ \t]+that\b)[ \t]*([^\r\n]+)", re.IGNORECASE)
+_PERSON_MARKER = re.compile(r"^\s*" + _MARKER.pattern, _MARKER.flags | re.MULTILINE)
 
 
 @dataclass(frozen=True)
@@ -27,24 +28,25 @@ def analyze(
     """Capture marked corrections, using their occurrence IDs for idempotency."""
     results: list[Recorded | Refused] = []
     for record in records:
-        detect = _MARKER.search if record.writable else _MARKER.match
-        match = detect(record.text.lstrip())
-        if match is None or not (statement := " ".join(match[1].split())):
-            continue
         if record.writable:
-            call = CaptureCall(trigger="writable")
-        else:
+            match = _MARKER.search(record.text)
+            if match and match[1].strip():
+                results.append(correct(config_path, CaptureCall(trigger="writable")))
+            continue
+        for index, match in enumerate(_PERSON_MARKER.finditer(record.text)):
+            if not (statement := " ".join(match[1].split())):
+                continue
             call = CaptureCall(
                 trigger="explicit",
                 key=_key(statement),
                 title=statement,
                 description=statement,
                 statement=statement,
-                source_id=record.source_id,
+                source_id=f"{record.source_id}-{index}" if index else record.source_id,
                 source_resource=record.source_resource,
                 verified_by=verified_by,
             )
-        results.append(correct(config_path, call))
+            results.append(correct(config_path, call))
     return results
 
 
