@@ -13,3 +13,11 @@ Validate each fixture bundle:
 okf validate --config fixtures/okf-core.toml --bundle episodic
 okf validate --config fixtures/okf-core.toml --bundle empirical
 ```
+
+The intended project layout is `fixtures/okf-core.toml`. Episodic and empirical are separate directories. `strata correct` writes `{key}.md` in the episodic directory. A second call with the same key raises `count` and appends a source. `--trigger explicit` and `--trigger hook` write. `--trigger writable` writes nothing and prints a refusal. Other layouts are not supported.
+
+```sh
+pip install -e .
+strata correct --config fixtures/okf-core.toml --replay fixtures/transcripts/rc1-repeat.jsonl
+strata correct --config fixtures/okf-core.toml --replay fixtures/transcripts/m3-issue-body.jsonl
+```
