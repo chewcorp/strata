@@ -418,6 +418,61 @@ def test_different_homes_record_both_sources(tmp_path: Path, monkeypatch: pytest
     ]
 
 
+def test_bundle_covering_default_lock_dir_is_not_written(tmp_path: Path) -> None:
+    episodic = tmp_path / "episodic"
+    empirical = tmp_path / ".strata"
+    episodic.mkdir()
+    empirical.mkdir()
+    (empirical / "sentinel.md").write_text("empirical-sentinel\n", encoding="utf-8")
+    config = tmp_path / "okf-core.toml"
+    config.write_text(
+        "\n".join(
+            [
+                "[bundles.episodic]",
+                'bundle_root = "episodic"',
+                'profile = "episodic"',
+                "",
+                "[bundles.empirical]",
+                'bundle_root = ".strata"',
+                'profile = "empirical"',
+                "",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    before = _paths(empirical)
+    outcome = capture(config, _explicit())
+    written = episodic / "stacked-pr-merge-base.md"
+
+    assert outcome.action == "written"
+    assert written.is_file()
+    assert _paths(empirical) == before
+    assert not (empirical / "locks").exists()
+    assert (tmp_path / ".strata-capture-locks").is_dir()
+
+
+def test_project_sized_bundle_leaves_the_tree_unchanged(tmp_path: Path) -> None:
+    (tmp_path / "note.md").write_text("leave me\n", encoding="utf-8")
+    config = tmp_path / "okf-core.toml"
+    config.write_text(
+        "\n".join(
+            [
+                "[bundles.episodic]",
+                'bundle_root = "."',
+                'profile = "episodic"',
+                "",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    before = _paths(tmp_path)
+
+    with pytest.raises(CaptureUsage, match="outside the bundles"):
+        capture(config, _explicit())
+
+    assert _paths(tmp_path) == before
+
+
 def test_cli_reports_an_unwritable_lock_directory(tmp_path: Path) -> None:
     config = _project(tmp_path)
     (tmp_path / ".strata").write_text("not a directory\n", encoding="utf-8")
@@ -526,6 +581,14 @@ def _document(path: Path) -> tuple[dict, str]:
     if body.startswith("\n"):
         body = body[1:]
     return yaml.safe_load(front), body
+
+
+def _paths(root: Path) -> set[str]:
+    found = {""}
+    for path in root.rglob("*"):
+        suffix = "/" if path.is_dir() else ""
+        found.add(path.relative_to(root).as_posix() + suffix)
+    return found
 
 
 def _snapshot(root: Path, *, dotfiles: bool = False) -> dict[str, bytes]:

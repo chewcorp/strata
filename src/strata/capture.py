@@ -291,27 +291,39 @@ def _apply(layers: _Layers, root: Path, write: _Write) -> Recorded:
         os.close(lock_fd)
 
 
+_LOCK_CANDIDATES = (Path(".strata") / "locks", Path(".strata-capture-locks"))
+
+
 def _lock_path(project: Path, destination: Path, roots: frozenset[Path]) -> Path:
     """Lock file beside the project, outside every bundle, stable across calls."""
-    strata = project / ".strata"
-    directory = strata / "locks"
-    if strata.is_symlink() or directory.is_symlink():
-        raise CaptureUsage("refusing to follow a lock directory symlink")
-    try:
-        directory.mkdir(parents=True, exist_ok=True)
-    except OSError as exc:
-        raise CaptureUsage(f"could not create the lock directory {directory}: {exc}") from exc
-    resolved = directory.resolve()
+    for relative in _LOCK_CANDIDATES:
+        directory = _lock_directory(project, relative, roots)
+        if directory is not None:
+            digest = hashlib.sha256(str(destination).encode()).hexdigest()
+            return directory / digest
+    raise CaptureUsage("no lock directory sits outside the bundles")
+
+
+def _lock_directory(project: Path, relative: Path, roots: frozenset[Path]) -> Path | None:
+    cursor = project
+    for part in relative.parts:
+        cursor = cursor / part
+        if cursor.is_symlink():
+            raise CaptureUsage("refusing to follow a lock directory symlink")
+    resolved = cursor.resolve()
     project_root = project.resolve()
     if resolved != project_root and project_root not in resolved.parents:
-        raise CaptureUsage("lock directory escapes the project")
-    if directory.is_symlink() or not resolved.is_dir():
-        raise CaptureUsage("refusing to follow a lock directory symlink")
+        return None
     for root in roots:
         if resolved == root or root in resolved.parents or resolved in root.parents:
-            raise CaptureUsage("lock directory would sit inside a bundle")
-    digest = hashlib.sha256(str(destination).encode()).hexdigest()
-    return resolved / digest
+            return None
+    try:
+        cursor.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        raise CaptureUsage(f"could not create the lock directory {cursor}: {exc}") from exc
+    if cursor.is_symlink() or not cursor.is_dir():
+        raise CaptureUsage("refusing to follow a lock directory symlink")
+    return cursor.resolve()
 
 
 def _open_lock(path: Path) -> int:
