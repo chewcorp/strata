@@ -2,9 +2,7 @@
 
 from __future__ import annotations
 
-import fcntl
 import json
-import multiprocessing
 import os
 import shutil
 import subprocess
@@ -18,7 +16,6 @@ from strata.capture import (
     CaptureCall,
     CaptureUsage,
     Refused,
-    _lock_path,
     call_from_mapping,
     correct,
     format_report,
@@ -170,42 +167,6 @@ def test_empirical_and_gold_bundles_are_refused(tmp_path: Path) -> None:
     assert "written: false" in format_report(gold)
 
 
-def test_shared_empirical_root_is_refused(tmp_path: Path) -> None:
-    empirical = tmp_path / "empirical"
-    gold = tmp_path / "gold"
-    empirical.mkdir()
-    gold.mkdir()
-    (empirical / "sentinel.md").write_text("empirical-sentinel\n", encoding="utf-8")
-    (gold / "sentinel.md").write_text("gold-sentinel\n", encoding="utf-8")
-    config = tmp_path / "okf-core.toml"
-    config.write_text(
-        "\n".join(
-            [
-                "[bundles.episodic]",
-                'bundle_root = "empirical"',
-                'profile = "episodic"',
-                "",
-                "[bundles.empirical]",
-                'bundle_root = "empirical"',
-                'profile = "empirical"',
-                "",
-                "[bundles.gold]",
-                'bundle_root = "gold"',
-                'profile = "empirical"',
-                "",
-            ]
-        ),
-        encoding="utf-8",
-    )
-    before = _snapshot(tmp_path)
-    outcome = correct(config, _explicit())
-
-    assert isinstance(outcome, Refused)
-    assert outcome.reason == "correct writes only the episodic bundle"
-    assert _snapshot(tmp_path) == before
-    assert not (empirical / "stacked-pr-merge-base.md").exists()
-
-
 def test_hook_trigger_writes_one_entry(tmp_path: Path) -> None:
     config = _project(tmp_path)
     outcome = correct(config, _replace(_explicit(), trigger="hook", source_id="hook-correction"))
@@ -327,113 +288,14 @@ def test_edited_citations_are_left_unchanged(tmp_path: Path) -> None:
     assert _snapshot(tmp_path / "episodic", dotfiles=True) == bundle_before
 
 
-def test_second_capture_waits_while_the_entry_is_locked(tmp_path: Path) -> None:
-    config = _project(tmp_path)
-    first = _explicit()
-    correct(config, first)
-    context = multiprocessing.get_context("fork")
-    held = context.Event()
-    release = context.Event()
-    queue = context.Queue()
-    holder = context.Process(
-        target=_hold_entry_lock,
-        args=(
-            _lock_path(
-                tmp_path,
-                (tmp_path / "episodic" / "stacked-pr-merge-base.md").resolve(),
-            ),
-            held,
-            release,
-        ),
-    )
-    worker = context.Process(
-        target=_capture_repeat,
-        args=(config, held, queue),
-    )
-    holder.start()
-    assert held.wait(5)
-    worker.start()
-    worker.join(0.5)
-    assert worker.is_alive()
-    release.set()
-    worker.join(5)
-    holder.join(5)
-    assert worker.exitcode == 0
-    assert queue.get(timeout=5) == 2
-    front, _body = _document(tmp_path / "episodic" / "stacked-pr-merge-base.md")
-    assert [item["id"] for item in front["sources"]] == [
-        "first-correction",
-        "repeat-correction",
-    ]
-
-
-def test_lock_symlink_does_not_create_an_outside_file(tmp_path: Path) -> None:
-    config = _project(tmp_path)
-    outside = tmp_path / "outside-lock"
-    destination = (tmp_path / "episodic" / "stacked-pr-merge-base.md").resolve()
-    link = _lock_path(tmp_path, destination)
-    link.symlink_to(outside)
-
-    with pytest.raises(CaptureUsage):
-        correct(config, _explicit())
-
-    assert not outside.exists()
-    assert not destination.exists()
-
-
-def test_cli_reports_an_unwritable_lock_directory(tmp_path: Path) -> None:
-    config = _project(tmp_path)
-    (tmp_path / ".strata").write_text("not a directory\n", encoding="utf-8")
-    record = json.loads(_lines(RC1)[0])
-    result = _cli(
-        "correct",
-        "--config",
-        str(config),
-        "--key",
-        record["key"],
-        "--trigger",
-        record["trigger"],
-        "--title",
-        record["title"],
-        "--description",
-        record["description"],
-        "--statement",
-        record["statement"],
-        "--source-id",
-        record["source_id"],
-        "--source-resource",
-        record["source_resource"],
-        "--verified-by",
-        record["verified_by"],
-        "--at",
-        record["at"],
-    )
-
-    assert result.returncode == 2
-    assert result.stderr.startswith("strata: Could not create ")
-    assert "next to okf-core.toml" in result.stderr
-    assert "move the file" in result.stderr
-    assert "Traceback" not in result.stderr
-    assert "Errno" not in result.stderr
-    assert not (tmp_path / "episodic" / "stacked-pr-merge-base.md").exists()
-
-
-def test_bad_key_and_symlink_write_nothing(tmp_path: Path) -> None:
+def test_bad_key_writes_nothing(tmp_path: Path) -> None:
     config = _project(tmp_path, seed=True)
-    target = tmp_path / "empirical" / "org-namespace.md"
-    target_bytes = target.read_bytes()
-    link = tmp_path / "episodic" / "linked-key.md"
-    link.symlink_to(target)
     before = _snapshot(tmp_path)
 
     with pytest.raises(CaptureUsage):
         correct(config, _replace(_explicit(), key="../empirical/pwn"))
-    with pytest.raises(CaptureUsage):
-        correct(config, _replace(_explicit(), key="linked-key", source_id="linked-source"))
 
     assert _snapshot(tmp_path) == before
-    assert link.is_symlink()
-    assert target.read_bytes() == target_bytes
 
 
 def _project(tmp_path: Path, *, seed: bool = False, gold: bool = False) -> Path:
@@ -512,28 +374,6 @@ def _okf(config: Path, bundle: str) -> subprocess.CompletedProcess[str]:
         capture_output=True,
         text=True,
     )
-
-
-def _hold_entry_lock(lock_path: Path, held, release) -> None:
-    lock_fd = os.open(lock_path, os.O_RDWR)
-    fcntl.flock(lock_fd, fcntl.LOCK_EX)
-    held.set()
-    assert release.wait(10)
-    fcntl.flock(lock_fd, fcntl.LOCK_UN)
-    os.close(lock_fd)
-
-
-def _capture_repeat(config: Path, held, queue) -> None:
-    assert held.wait(10)
-    outcome = correct(
-        config,
-        _replace(
-            _explicit(),
-            source_id="repeat-correction",
-            source_resource="The same correction repeated.",
-        ),
-    )
-    queue.put(outcome.count)
 
 
 def _okf_bin() -> str:

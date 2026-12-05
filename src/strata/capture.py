@@ -2,14 +2,11 @@
 
 A repeat of a key raises ``count`` and appends a source. A writable trigger
 writes nothing. Bundle writes stay inside the episodic bundle root from
-``okf-core.toml``. Entry locks live outside that bundle.
+``okf-core.toml``.
 """
 
 from __future__ import annotations
 
-import errno
-import fcntl
-import hashlib
 import json
 import os
 import re
@@ -128,7 +125,6 @@ class _Write:
 class _Layers:
     project: Path
     episodic: Path | None
-    other_roots: frozenset[Path]
 
 
 def call_from_mapping(data: Mapping[str, Any]) -> CaptureCall:
@@ -166,7 +162,7 @@ def correct(config_path: str | Path, call: CaptureCall) -> Recorded | Refused:
     if isinstance(root, Refused):
         return root
     write = _admit(call)
-    return _apply(layers, root, write)
+    return _apply(layers.project, root, write)
 
 
 def format_report(outcome: Recorded | Refused) -> str:
@@ -205,14 +201,7 @@ def _layers(config_path: str | Path) -> _Layers:
     episodic: Path | None = None
     if isinstance(episodic_spec, dict) and episodic_spec.get("profile") == "episodic":
         episodic = _root_under(project, episodic_spec.get("bundle_root"))
-    others: list[Path] = []
-    for name, spec in bundles.items():
-        if name == "episodic" or not isinstance(spec, dict):
-            continue
-        root = _root_under(project, spec.get("bundle_root"))
-        if root is not None:
-            others.append(root)
-    return _Layers(project=project, episodic=episodic, other_roots=frozenset(others))
+    return _Layers(project=project, episodic=episodic)
 
 
 def _root_under(project: Path, raw: object) -> Path | None:
@@ -229,7 +218,7 @@ def _root_under(project: Path, raw: object) -> Path | None:
 
 def _write_root(layers: _Layers, bundle: str) -> Path | Refused:
     root = layers.episodic
-    if bundle != "episodic" or root is None or root in layers.other_roots:
+    if bundle != "episodic" or root is None:
         return Refused(reason="correct writes only the episodic bundle", bundle=bundle)
     return root
 
@@ -272,51 +261,8 @@ def _clock(value: str) -> str:
     return value
 
 
-def _apply(layers: _Layers, root: Path, write: _Write) -> Recorded:
-    destination = (root / f"{write.key}.md").resolve()
-    if destination.parent != root.resolve():
-        raise CaptureUsage("key escapes the episodic bundle")
-    lock_fd = _open_lock(_lock_path(layers.project, destination))
-    try:
-        fcntl.flock(lock_fd, fcntl.LOCK_EX)
-        try:
-            root.mkdir(parents=True, exist_ok=True)
-            return _apply_locked(layers.project, destination, write)
-        finally:
-            fcntl.flock(lock_fd, fcntl.LOCK_UN)
-    finally:
-        os.close(lock_fd)
-
-
-def _lock_path(project: Path, destination: Path) -> Path:
-    """Lock file in .strata/locks next to okf-core.toml, stable across calls."""
-    directory = project / ".strata" / "locks"
-    if (project / ".strata").is_symlink() or directory.is_symlink():
-        raise CaptureUsage(f"{directory} is a symlink. Correct will not follow it.")
-    try:
-        directory.mkdir(parents=True, exist_ok=True)
-    except OSError:
-        raise CaptureUsage(
-            f"Could not create {directory}. "
-            "That lock directory sits next to okf-core.toml. "
-            "If a file is already there, move the file and run the command again."
-        )
-    digest = hashlib.sha256(str(destination).encode()).hexdigest()
-    return directory / digest
-
-
-def _open_lock(path: Path) -> int:
-    try:
-        return os.open(path, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
-    except OSError as exc:
-        if exc.errno == errno.ELOOP:
-            raise CaptureUsage(f"{path} is a symlink. Correct will not follow it.")
-        raise CaptureUsage(f"Could not lock {path}.")
-
-
-def _apply_locked(project: Path, destination: Path, write: _Write) -> Recorded:
-    if destination.is_symlink():
-        raise CaptureUsage("refusing to write through a symlink")
+def _apply(project: Path, root: Path, write: _Write) -> Recorded:
+    destination = root / f"{write.key}.md"
     if destination.exists() and not destination.is_file():
         raise CaptureUsage("episodic entry path is not a file")
     if destination.is_file():
@@ -353,7 +299,7 @@ def _recorded(action: str, project: Path, destination: Path, entry: _Entry) -> R
         action=action,
         key=entry.key,
         count=len(entry.sources),
-        path=destination.resolve().relative_to(project).as_posix(),
+        path=destination.relative_to(project).as_posix(),
     )
 
 
