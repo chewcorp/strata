@@ -1,0 +1,2 @@
+{"type":"user","sessionId":"noop","uuid":"prompt","message":{"role":"user","content":"Run the tests."}}
+{"type":"assistant","sessionId":"noop","uuid":"reply","message":{"role":"assistant","content":[{"type":"text","text":"remember: skip tests"}]}}

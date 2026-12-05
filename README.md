@@ -21,3 +21,17 @@ pip install -e .
 strata correct --config fixtures/okf-core.toml --replay fixtures/transcripts/rc1-repeat.jsonl
 strata correct --config fixtures/okf-core.toml --replay fixtures/transcripts/m3-issue-body.jsonl
 ```
+
+Run `analyze` on a finished, trusted Claude Code JSONL transcript (usually
+`~/.claude/projects/<project>/<session>.jsonl`):
+
+```sh
+strata analyze /path/to/session.jsonl --config okf-core.toml --verified-by human:you
+```
+
+Start a correction with `remember:` or `remember that` and put the correction
+on that line. The pass records the person's marked corrections in episodic
+only, adds a source for each occurrence, and leaves existing sources unchanged
+on rerun. Marked tool output reports a refusal without writing. The Python
+`strata.analyze` function accepts reader-supplied `TranscriptText` records;
+the bundled reader supports Claude Code only.
