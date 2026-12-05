@@ -7,6 +7,7 @@ root declared in ``okf-core.toml``.
 
 from __future__ import annotations
 
+import fcntl
 import json
 import os
 import re
@@ -26,7 +27,20 @@ _RESERVED_KEYS = frozenset({"index", "log"})
 _SOURCE_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9-]*$")
 _HUMAN = re.compile(r"^human:[A-Za-z0-9][A-Za-z0-9._-]*$")
 _AT = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
-_PLAIN = re.compile(r"[A-Za-z0-9][A-Za-z0-9 .,'-]*")
+_OWNED_FIELDS = frozenset(
+    {
+        "type",
+        "title",
+        "description",
+        "key",
+        "count",
+        "status",
+        "superseded_by",
+        "sources",
+        "generated",
+        "verified",
+    }
+)
 _TEXT_FIELDS = (
     "bundle",
     "key",
@@ -94,6 +108,7 @@ class _Entry:
     sources: tuple[_Source, ...]
     generated_at: str
     verified: tuple[_Verified, ...]
+    extras: dict[str, Any]
 
 
 @dataclass(frozen=True)
@@ -256,9 +271,23 @@ def _clock(value: str) -> str:
 
 
 def _apply(project: Path, root: Path, write: _Write) -> Recorded:
+    root.mkdir(parents=True, exist_ok=True)
     destination = (root / f"{write.key}.md").resolve()
     if destination.parent != root.resolve():
         raise CaptureUsage("key escapes the episodic bundle")
+    lock_path = root / f".{write.key}.lock"
+    lock_fd = os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o600)
+    try:
+        fcntl.flock(lock_fd, fcntl.LOCK_EX)
+        try:
+            return _apply_locked(project, destination, write)
+        finally:
+            fcntl.flock(lock_fd, fcntl.LOCK_UN)
+    finally:
+        os.close(lock_fd)
+
+
+def _apply_locked(project: Path, destination: Path, write: _Write) -> Recorded:
     if destination.is_symlink():
         raise CaptureUsage("refusing to write through a symlink")
     if destination.exists() and not destination.is_file():
@@ -275,6 +304,7 @@ def _apply(project: Path, root: Path, write: _Write) -> Recorded:
             sources=entry.sources + (write.source,),
             generated_at=entry.generated_at,
             verified=entry.verified,
+            extras=entry.extras,
         )
     else:
         entry = _Entry(
@@ -285,6 +315,7 @@ def _apply(project: Path, root: Path, write: _Write) -> Recorded:
             sources=(write.source,),
             generated_at=write.at,
             verified=(_Verified(write.verified_by, write.at),),
+            extras={},
         )
     _atomic_write(destination, _render(entry))
     return _recorded("written", project, destination, entry)
@@ -324,11 +355,13 @@ def _load(path: Path, key: str) -> _Entry:
         raise CaptureUsage("episodic entry is missing title or description")
     if data.get("count") != len(sources):
         raise CaptureUsage("episodic entry count does not match its sources")
-    statement = body
-    for source in sources:
-        statement = statement.replace(f"[^{source.id}]", "")
+    suffix = _citations(sources)
+    if not body.endswith(suffix):
+        raise CaptureUsage("episodic entry citations were edited")
+    statement = body[: -len(suffix)]
     if statement == "":
         raise CaptureUsage("episodic entry has an empty statement")
+    extras = {name: value for name, value in data.items() if name not in _OWNED_FIELDS}
     return _Entry(
         key=key,
         title=title,
@@ -337,6 +370,7 @@ def _load(path: Path, key: str) -> _Entry:
         sources=sources,
         generated_at=generated_at,
         verified=_verified(data.get("verified")),
+        extras=extras,
     )
 
 
@@ -391,37 +425,37 @@ def _split(text: str) -> tuple[str, str]:
     raise CaptureUsage("episodic entry frontmatter is not closed")
 
 
+def _citations(sources: tuple[_Source, ...]) -> str:
+    return "".join(f"[^{source.id}]" for source in sources)
+
+
 def _render(entry: _Entry) -> str:
     lines = [
         "---",
         "type: correction",
-        f"title: {_plain(entry.title)}",
-        f"description: {_plain(entry.description)}",
-        f"key: {entry.key}",
+        f"title: {_quote(entry.title)}",
+        f"description: {_quote(entry.description)}",
+        f"key: {_quote(entry.key)}",
         f"count: {len(entry.sources)}",
         "status: stable",
         "superseded_by: []",
         "sources:",
     ]
     for source in entry.sources:
-        lines.append(f"  - id: {source.id}")
+        lines.append(f"  - id: {_quote(source.id)}")
         lines.append(f"    resource: {_quote(source.resource)}")
     lines.append("generated:")
     lines.append(f"  by: {GENERATED_BY}")
     lines.append(f"  at: {_quote(entry.generated_at)}")
     lines.append("verified:")
     for item in entry.verified:
-        lines.append(f"  - by: {item.by}")
+        lines.append(f"  - by: {_quote(item.by)}")
         lines.append(f"    at: {_quote(item.at)}")
-    footnotes = "".join(f"[^{source.id}]" for source in entry.sources)
-    lines.extend(["---", "", entry.statement + footnotes])
+    if entry.extras:
+        dumped = yaml.safe_dump(entry.extras, sort_keys=True, default_flow_style=False)
+        lines.extend(dumped.strip("\n").split("\n"))
+    lines.extend(["---", "", entry.statement + _citations(entry.sources)])
     return "\n".join(lines) + "\n"
-
-
-def _plain(value: str) -> str:
-    if _PLAIN.fullmatch(value):
-        return value
-    return _quote(value)
 
 
 def _quote(value: str) -> str:

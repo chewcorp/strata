@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import fcntl
 import json
+import multiprocessing
 import os
 import shutil
 import subprocess
@@ -12,7 +14,14 @@ from pathlib import Path
 import pytest
 import yaml
 
-from strata.capture import CaptureCall, CaptureUsage, Refused, call_from_mapping, capture, format_report
+from strata.capture import (
+    CaptureCall,
+    CaptureUsage,
+    Refused,
+    call_from_mapping,
+    capture,
+    format_report,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURES = ROOT / "fixtures"
@@ -222,6 +231,132 @@ def test_same_source_does_not_raise_count(tmp_path: Path) -> None:
     assert (tmp_path / "episodic" / "stacked-pr-merge-base.md").read_bytes() == before
 
 
+def test_repeat_keeps_citation_text_inside_the_statement(tmp_path: Path) -> None:
+    config = _project(tmp_path)
+    statement = "Type `[^ticket]` to cite the source."
+    first = _replace(
+        _explicit(),
+        key="cite-syntax",
+        title="Citation syntax",
+        description="A correction can show citation syntax.",
+        statement=statement,
+        source_id="ticket",
+        source_resource="First time the syntax was corrected.",
+    )
+    capture(config, first)
+    outcome = capture(
+        config,
+        _replace(first, source_id="again", source_resource="The syntax correction repeated."),
+    )
+    _front, body = _document(tmp_path / "episodic" / "cite-syntax.md")
+
+    assert outcome.count == 2
+    assert statement in body
+    assert body.strip().endswith("[^ticket][^again]")
+
+
+def test_yaml_scalars_round_trip_on_repeat(tmp_path: Path) -> None:
+    config = _project(tmp_path)
+    first = _replace(
+        _explicit(),
+        key="retry-policy",
+        title="No",
+        description="yes",
+        statement="Retry the same correction.",
+        source_id="123",
+        source_resource="First correction.",
+    )
+    capture(config, first)
+    outcome = capture(
+        config,
+        _replace(first, source_id="124", source_resource="Repeated correction."),
+    )
+    front, _body = _document(tmp_path / "episodic" / "retry-policy.md")
+
+    assert outcome.action == "written"
+    assert outcome.count == 2
+    assert front["title"] == "No"
+    assert front["description"] == "yes"
+    assert front["key"] == "retry-policy"
+    assert [item["id"] for item in front["sources"]] == ["123", "124"]
+
+
+def test_repeat_keeps_added_frontmatter(tmp_path: Path) -> None:
+    config = _project(tmp_path)
+    first = capture(config, _explicit())
+    path = tmp_path / "episodic" / "stacked-pr-merge-base.md"
+    text = path.read_text(encoding="utf-8")
+    path.write_text(text.replace("\n---\n", "\nreview_ticket: OPS-42\n---\n", 1), encoding="utf-8")
+    outcome = capture(
+        config,
+        _replace(
+            _explicit(),
+            source_id="repeat-correction",
+            source_resource="The same correction repeated.",
+        ),
+    )
+    front, _body = _document(path)
+
+    assert first.count == 1
+    assert outcome.count == 2
+    assert front["review_ticket"] == "OPS-42"
+    assert front["count"] == 2
+
+
+def test_edited_citations_are_left_unchanged(tmp_path: Path) -> None:
+    config = _project(tmp_path)
+    capture(config, _explicit())
+    path = tmp_path / "episodic" / "stacked-pr-merge-base.md"
+    edited = path.read_text(encoding="utf-8").replace("[^first-correction]", "")
+    path.write_text(edited, encoding="utf-8")
+    before = path.read_bytes()
+
+    with pytest.raises(CaptureUsage):
+        capture(
+            config,
+            _replace(
+                _explicit(),
+                source_id="repeat-correction",
+                source_resource="The same correction repeated.",
+            ),
+        )
+
+    assert path.read_bytes() == before
+
+
+def test_second_capture_waits_while_the_entry_is_locked(tmp_path: Path) -> None:
+    config = _project(tmp_path)
+    first = _explicit()
+    capture(config, first)
+    context = multiprocessing.get_context("fork")
+    held = context.Event()
+    release = context.Event()
+    queue = context.Queue()
+    holder = context.Process(
+        target=_hold_entry_lock,
+        args=(tmp_path / "episodic" / ".stacked-pr-merge-base.lock", held, release),
+    )
+    worker = context.Process(
+        target=_capture_repeat,
+        args=(config, held, queue),
+    )
+    holder.start()
+    assert held.wait(5)
+    worker.start()
+    worker.join(0.5)
+    assert worker.is_alive()
+    release.set()
+    worker.join(5)
+    holder.join(5)
+    assert worker.exitcode == 0
+    assert queue.get(timeout=5) == 2
+    front, _body = _document(tmp_path / "episodic" / "stacked-pr-merge-base.md")
+    assert [item["id"] for item in front["sources"]] == [
+        "first-correction",
+        "repeat-correction",
+    ]
+
+
 def test_bad_key_and_symlink_write_nothing(tmp_path: Path) -> None:
     config = _project(tmp_path, seed=True)
     target = tmp_path / "empirical" / "org-namespace.md"
@@ -313,6 +448,28 @@ def _okf(config: Path, bundle: str) -> subprocess.CompletedProcess[str]:
         capture_output=True,
         text=True,
     )
+
+
+def _hold_entry_lock(lock_path: Path, held, release) -> None:
+    lock_fd = os.open(lock_path, os.O_RDWR)
+    fcntl.flock(lock_fd, fcntl.LOCK_EX)
+    held.set()
+    assert release.wait(10)
+    fcntl.flock(lock_fd, fcntl.LOCK_UN)
+    os.close(lock_fd)
+
+
+def _capture_repeat(config: Path, held, queue) -> None:
+    assert held.wait(10)
+    outcome = capture(
+        config,
+        _replace(
+            _explicit(),
+            source_id="repeat-correction",
+            source_resource="The same correction repeated.",
+        ),
+    )
+    queue.put(outcome.count)
 
 
 def _okf_bin() -> str:
