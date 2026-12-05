@@ -1,3 +1,6 @@
+# Runtime entry locks for strata capture. Not bundle content.
+.strata/locks/
+
 # Byte-compiled / optimized / DLL files
 __pycache__/
 *.py[codz]

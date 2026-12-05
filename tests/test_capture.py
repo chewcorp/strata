@@ -338,7 +338,11 @@ def test_second_capture_waits_while_the_entry_is_locked(tmp_path: Path) -> None:
     holder = context.Process(
         target=_hold_entry_lock,
         args=(
-            _lock_path((tmp_path / "episodic" / "stacked-pr-merge-base.md").resolve()),
+            _lock_path(
+                tmp_path,
+                (tmp_path / "episodic" / "stacked-pr-merge-base.md").resolve(),
+                frozenset({(tmp_path / "episodic").resolve()}),
+            ),
             held,
             release,
         ),
@@ -368,7 +372,7 @@ def test_lock_symlink_does_not_create_an_outside_file(tmp_path: Path) -> None:
     config = _project(tmp_path)
     outside = tmp_path / "outside-lock"
     destination = (tmp_path / "episodic" / "stacked-pr-merge-base.md").resolve()
-    link = _lock_path(destination)
+    link = _lock_path(tmp_path, destination, frozenset({(tmp_path / "episodic").resolve()}))
     link.symlink_to(outside)
 
     with pytest.raises(CaptureUsage):
@@ -376,6 +380,76 @@ def test_lock_symlink_does_not_create_an_outside_file(tmp_path: Path) -> None:
 
     assert not outside.exists()
     assert not destination.exists()
+
+
+def test_different_homes_record_both_sources(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    config = _project(tmp_path)
+    destination = (tmp_path / "episodic" / "stacked-pr-merge-base.md").resolve()
+    roots = frozenset({(tmp_path / "episodic").resolve(), (tmp_path / "empirical").resolve()})
+    home_a = tmp_path / "home-a"
+    home_b = tmp_path / "home-b"
+    home_a.mkdir()
+    home_b.mkdir()
+    monkeypatch.setenv("HOME", str(home_a))
+    first_lock = _lock_path(tmp_path, destination, roots)
+    monkeypatch.setenv("HOME", str(home_b))
+    second_lock = _lock_path(tmp_path, destination, roots)
+    assert first_lock == second_lock
+    assert tmp_path.resolve() in first_lock.parents
+
+    monkeypatch.setenv("HOME", str(home_a))
+    capture(config, _explicit())
+    capture(
+        config,
+        _replace(_explicit(), source_id="from-home-a", source_resource="Recorded from home A."),
+    )
+    monkeypatch.setenv("HOME", str(home_b))
+    outcome = capture(
+        config,
+        _replace(_explicit(), source_id="from-home-b", source_resource="Recorded from home B."),
+    )
+    front, _body = _document(destination)
+
+    assert outcome.count == 3
+    assert [item["id"] for item in front["sources"]] == [
+        "first-correction",
+        "from-home-a",
+        "from-home-b",
+    ]
+
+
+def test_cli_reports_an_unwritable_lock_directory(tmp_path: Path) -> None:
+    config = _project(tmp_path)
+    (tmp_path / ".strata").write_text("not a directory\n", encoding="utf-8")
+    record = json.loads(_lines(RC1)[0])
+    result = _cli(
+        "capture",
+        "--config",
+        str(config),
+        "--key",
+        record["key"],
+        "--trigger",
+        record["trigger"],
+        "--title",
+        record["title"],
+        "--description",
+        record["description"],
+        "--statement",
+        record["statement"],
+        "--source-id",
+        record["source_id"],
+        "--source-resource",
+        record["source_resource"],
+        "--verified-by",
+        record["verified_by"],
+        "--at",
+        record["at"],
+    )
+
+    assert result.returncode == 2
+    assert "lock directory" in result.stderr
+    assert "Traceback" not in result.stderr
+    assert not (tmp_path / "episodic" / "stacked-pr-merge-base.md").exists()
 
 
 def test_bad_key_and_symlink_write_nothing(tmp_path: Path) -> None:
@@ -463,13 +537,6 @@ def _snapshot(root: Path, *, dotfiles: bool = False) -> dict[str, bytes]:
             continue
         found[path.relative_to(root).as_posix()] = path.read_bytes()
     return found
-
-
-@pytest.fixture(autouse=True)
-def _isolate_locks(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    directory = tmp_path / "locks"
-    directory.mkdir()
-    monkeypatch.setenv("STRATA_LOCK_DIR", str(directory))
 
 
 def _okf(config: Path, bundle: str) -> subprocess.CompletedProcess[str]:

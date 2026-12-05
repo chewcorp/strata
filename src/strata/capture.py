@@ -166,7 +166,7 @@ def capture(config_path: str | Path, call: CaptureCall) -> Recorded | Refused:
     if isinstance(root, Refused):
         return root
     write = _admit(call)
-    return _apply(layers.project, root, write)
+    return _apply(layers, root, write)
 
 
 def format_report(outcome: Recorded | Refused) -> str:
@@ -272,29 +272,46 @@ def _clock(value: str) -> str:
     return value
 
 
-def _apply(project: Path, root: Path, write: _Write) -> Recorded:
-    root.mkdir(parents=True, exist_ok=True)
+def _apply(layers: _Layers, root: Path, write: _Write) -> Recorded:
     destination = (root / f"{write.key}.md").resolve()
     if destination.parent != root.resolve():
         raise CaptureUsage("key escapes the episodic bundle")
-    lock_fd = _open_lock(_lock_path(destination))
+    roots = layers.other_roots
+    if layers.episodic is not None:
+        roots = roots | {layers.episodic}
+    lock_fd = _open_lock(_lock_path(layers.project, destination, roots))
     try:
         fcntl.flock(lock_fd, fcntl.LOCK_EX)
         try:
-            return _apply_locked(project, destination, write)
+            root.mkdir(parents=True, exist_ok=True)
+            return _apply_locked(layers.project, destination, write)
         finally:
             fcntl.flock(lock_fd, fcntl.LOCK_UN)
     finally:
         os.close(lock_fd)
 
 
-def _lock_path(destination: Path) -> Path:
-    """Lock file outside the bundle, stable for this entry across calls."""
-    override = os.environ.get("STRATA_LOCK_DIR")
-    directory = Path(override) if override else Path.home() / ".cache" / "strata" / "locks"
-    directory.mkdir(parents=True, exist_ok=True)
+def _lock_path(project: Path, destination: Path, roots: frozenset[Path]) -> Path:
+    """Lock file beside the project, outside every bundle, stable across calls."""
+    strata = project / ".strata"
+    directory = strata / "locks"
+    if strata.is_symlink() or directory.is_symlink():
+        raise CaptureUsage("refusing to follow a lock directory symlink")
+    try:
+        directory.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        raise CaptureUsage(f"could not create the lock directory {directory}: {exc}") from exc
+    resolved = directory.resolve()
+    project_root = project.resolve()
+    if resolved != project_root and project_root not in resolved.parents:
+        raise CaptureUsage("lock directory escapes the project")
+    if directory.is_symlink() or not resolved.is_dir():
+        raise CaptureUsage("refusing to follow a lock directory symlink")
+    for root in roots:
+        if resolved == root or root in resolved.parents or resolved in root.parents:
+            raise CaptureUsage("lock directory would sit inside a bundle")
     digest = hashlib.sha256(str(destination).encode()).hexdigest()
-    return directory / digest
+    return resolved / digest
 
 
 def _open_lock(path: Path) -> int:
