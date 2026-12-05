@@ -319,8 +319,12 @@ def _lock_directory(project: Path, relative: Path, roots: frozenset[Path]) -> Pa
             return None
     try:
         cursor.mkdir(parents=True, exist_ok=True)
-    except OSError as exc:
-        raise CaptureUsage(f"could not create the lock directory {cursor}: {exc}") from exc
+    except OSError:
+        raise CaptureUsage(
+            f"Could not create {cursor}. "
+            "That lock directory sits next to okf-core.toml. "
+            "If a file is already there, move the file and run the command again."
+        )
     if cursor.is_symlink() or not cursor.is_dir():
         raise CaptureUsage("refusing to follow a lock directory symlink")
     return cursor.resolve()
@@ -331,8 +335,8 @@ def _open_lock(path: Path) -> int:
         return os.open(path, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
     except OSError as exc:
         if exc.errno == errno.ELOOP:
-            raise CaptureUsage("refusing to follow a lock symlink") from exc
-        raise CaptureUsage(f"could not lock the episodic entry: {exc}") from exc
+            raise CaptureUsage(f"{path} is a symlink. Correct will not follow it.")
+        raise CaptureUsage(f"Could not lock {path}.")
 
 
 def _apply_locked(project: Path, destination: Path, write: _Write) -> Recorded:

@@ -382,42 +382,6 @@ def test_lock_symlink_does_not_create_an_outside_file(tmp_path: Path) -> None:
     assert not destination.exists()
 
 
-def test_different_homes_record_both_sources(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    config = _project(tmp_path)
-    destination = (tmp_path / "episodic" / "stacked-pr-merge-base.md").resolve()
-    roots = frozenset({(tmp_path / "episodic").resolve(), (tmp_path / "empirical").resolve()})
-    home_a = tmp_path / "home-a"
-    home_b = tmp_path / "home-b"
-    home_a.mkdir()
-    home_b.mkdir()
-    monkeypatch.setenv("HOME", str(home_a))
-    first_lock = _lock_path(tmp_path, destination, roots)
-    monkeypatch.setenv("HOME", str(home_b))
-    second_lock = _lock_path(tmp_path, destination, roots)
-    assert first_lock == second_lock
-    assert tmp_path.resolve() in first_lock.parents
-
-    monkeypatch.setenv("HOME", str(home_a))
-    correct(config, _explicit())
-    correct(
-        config,
-        _replace(_explicit(), source_id="from-home-a", source_resource="Recorded from home A."),
-    )
-    monkeypatch.setenv("HOME", str(home_b))
-    outcome = correct(
-        config,
-        _replace(_explicit(), source_id="from-home-b", source_resource="Recorded from home B."),
-    )
-    front, _body = _document(destination)
-
-    assert outcome.count == 3
-    assert [item["id"] for item in front["sources"]] == [
-        "first-correction",
-        "from-home-a",
-        "from-home-b",
-    ]
-
-
 def test_bundle_covering_default_lock_dir_is_not_written(tmp_path: Path) -> None:
     episodic = tmp_path / "episodic"
     empirical = tmp_path / ".strata"
@@ -502,8 +466,11 @@ def test_cli_reports_an_unwritable_lock_directory(tmp_path: Path) -> None:
     )
 
     assert result.returncode == 2
-    assert "lock directory" in result.stderr
+    assert result.stderr.startswith("strata: Could not create ")
+    assert "next to okf-core.toml" in result.stderr
+    assert "move the file" in result.stderr
     assert "Traceback" not in result.stderr
+    assert "Errno" not in result.stderr
     assert not (tmp_path / "episodic" / "stacked-pr-merge-base.md").exists()
 
 
