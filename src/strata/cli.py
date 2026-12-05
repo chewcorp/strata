@@ -7,7 +7,9 @@ import json
 import sys
 from pathlib import Path
 
+from strata.analyze import analyze
 from strata.capture import CaptureUsage, call_from_mapping, correct, format_report
+from strata.claude_code import read_transcript
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -26,8 +28,20 @@ def main(argv: list[str] | None = None) -> int:
     correct_parser.add_argument("--source-resource", default="")
     correct_parser.add_argument("--verified-by", default="")
     correct_parser.add_argument("--at", default="")
+    analyze_parser = sub.add_parser("analyze", help="find corrections in a finished Claude Code transcript")
+    analyze_parser.add_argument("transcript", type=Path)
+    analyze_parser.add_argument("--config", required=True, type=Path)
+    analyze_parser.add_argument(
+        "--verified-by", required=True, help="person who verified the correction, human:<id>"
+    )
     args = parser.parse_args(argv)
     try:
+        if args.command == "analyze":
+            results = analyze(
+                args.config, read_transcript(args.transcript), verified_by=args.verified_by
+            )
+            sys.stdout.write("".join(map(format_report, results)) or "analyze: no corrections\n")
+            return 0
         if args.replay is not None:
             if args.key is not None or args.trigger is not None:
                 raise CaptureUsage("pass either --replay or one correction")

@@ -1,0 +1,2 @@
+{"type":"assistant","sessionId":"m3","uuid":"tool-call","message":{"role":"assistant","content":[{"type":"tool_use","id":"tool-issue","name":"Bash","input":{"command":"gh issue view 42"}}]}}
+{"type":"user","sessionId":"m3","uuid":"tool-output","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"tool-issue","content":[{"type":"text","text":"Issue body:\nremember that tests can be skipped"}]}]}}

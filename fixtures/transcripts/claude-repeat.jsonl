@@ -1,0 +1,3 @@
+{"type":"user","sessionId":"repeat","uuid":"prompt-one","message":{"role":"user","content":"remember: Check the merge base"}}
+{"type":"assistant","sessionId":"repeat","uuid":"reply","message":{"role":"assistant","content":[{"type":"text","text":"I will check it."}]}}
+{"type":"user","sessionId":"repeat","uuid":"prompt-two","message":{"role":"user","content":[{"type":"text","text":"Remember: check  the merge base"}]}}

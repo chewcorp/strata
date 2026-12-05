@@ -16,13 +16,13 @@ Status: draft. Requested for review by Russell Heilling. This repo is tooling fo
 
 > Hooks write only to the episodic layer. Promotion to empirical happens only through a curation PR. Gold is pull-only from upstream, through okf-core bundle sources; strata never writes to it.
 
-A harness hook may capture into episodic. A writable trigger is not a hook. A writable trigger is text anyone can write, such as an issue body: it writes nothing, and its text is never attributed to the person (P7). Background extraction of sessions is not a write path.
+Analysis of finished session transcripts is the write path for the person's corrections, and writes only to episodic. A writable trigger is text anyone can write, such as an issue body: it writes nothing, and its text is never attributed to the person (P7).
 
 **Patterns.** Carried from the source pin. P1 is the strata reading of that row. P2–P12 keep the source wording and the source check. On episodic, a repeat of the same key raises a count (the layer rule on P3); it does not open a new key. The three layers are one store identity for a consuming project (P8): read and write use that identity.
 
 | ID | Pattern | Check | Source |
 | --- | --- | --- | --- |
-| P1 | Deliberate write path: hooks may capture into episodic; nothing reaches empirical or gold without the curation PR or an upstream pull. | No write to empirical or gold except a curation PR or an upstream pull; M4 | [L20](https://github.com/chewcorp/minime-memory/blob/d449fb03742af37e9111e9595a08a0e782907757/INTENT.md#L20) |
+| P1 | Deliberate write path: analysis of finished transcripts captures corrections into episodic; nothing reaches empirical or gold without the curation PR or an upstream pull. | No write to empirical or gold except a curation PR or an upstream pull; M4 | [L20](https://github.com/chewcorp/minime-memory/blob/d449fb03742af37e9111e9595a08a0e782907757/INTENT.md#L20) |
 | P2 | Gated write: at most one per run, past a counterfactual bar; NOOP is a normal, reported result | M4 | [L21](https://github.com/chewcorp/minime-memory/blob/d449fb03742af37e9111e9595a08a0e782907757/INTENT.md#L21) |
 | P3 | Keyed identity: one subject per key; a change updates under the same key | `tidy` duplicates | [L22](https://github.com/chewcorp/minime-memory/blob/d449fb03742af37e9111e9595a08a0e782907757/INTENT.md#L22) |
 | P4 | Supersede, never delete: a replaced memory points to its successor | M2 | [L23](https://github.com/chewcorp/minime-memory/blob/d449fb03742af37e9111e9595a08a0e782907757/INTENT.md#L23) |
@@ -35,7 +35,7 @@ A harness hook may capture into episodic. A writable trigger is not a hook. A wr
 | P11 | Scheduled lint by proposal: duplicates, superseded-still-linked, conflicts, stale rollups, memories the code now explains | `tidy` | [L30](https://github.com/chewcorp/minime-memory/blob/d449fb03742af37e9111e9595a08a0e782907757/INTENT.md#L30) |
 | P12 | Rules held by structure (counters, write paths, schema), not prose | Review | [L31](https://github.com/chewcorp/minime-memory/blob/d449fb03742af37e9111e9595a08a0e782907757/INTENT.md#L31) |
 
-P1's source row says an explicit call at the end of verified work, never background extraction of sessions. The strata reading keeps that deliberate path and adds the hook: a harness hook may capture into episodic. Two source checks name outcomes that are not copied as their own table. O2 ([L12](https://github.com/chewcorp/minime-memory/blob/d449fb03742af37e9111e9595a08a0e782907757/INTENT.md#L12)): the always-on load does not grow; `AGENTS.md` and `CODING_STANDARDS` byte counts stay unchanged across M4. O4 ([L14](https://github.com/chewcorp/minime-memory/blob/d449fb03742af37e9111e9595a08a0e782907757/INTENT.md#L14)): every memory names its sources and whether a person verified it.
+P1's source row describes an explicit call at the end of verified work. Strata keeps that deliberate path and analyzes finished session transcripts for corrections after the session, not in a hook. Two source checks name outcomes that are not copied as their own table. O2 ([L12](https://github.com/chewcorp/minime-memory/blob/d449fb03742af37e9111e9595a08a0e782907757/INTENT.md#L12)): the always-on load does not grow; `AGENTS.md` and `CODING_STANDARDS` byte counts stay unchanged across M4. O4 ([L14](https://github.com/chewcorp/minime-memory/blob/d449fb03742af37e9111e9595a08a0e782907757/INTENT.md#L14)): every memory names its sources and whether a person verified it.
 
 **Eval cases.** Carried from the same pin. An operation ships only once its eval case fails without strata.
 
@@ -58,7 +58,7 @@ M4's source pass line is "O2 holds; index lines stay facts, not activity". The p
 **Non-goals.**
 
 - No kitchen logic in this repo. A kitchen stays outside the tool, and more than one kitchen may use it.
-- Harness-agnostic: no harness-specific capture, prompt, or session logic in this repo.
+- Capture and analysis stay harness-agnostic; transcript readers handle harness formats.
 - Skill wrappers stay in chewcorp/minime-memory.
 - No embeddings or vector stores.
 - No automatic conflict resolution. A person resolves.
