@@ -229,9 +229,13 @@ def _root_under(project: Path, raw: object) -> Path | None:
 
 def _write_root(layers: _Layers, bundle: str) -> Path | Refused:
     root = layers.episodic
-    if bundle != "episodic" or root is None or root in layers.other_roots:
+    if bundle != "episodic" or root is None or _inside_other_bundle(root, layers.other_roots):
         return Refused(reason="correct writes only the episodic bundle", bundle=bundle)
     return root
+
+
+def _inside_other_bundle(root: Path, others: frozenset[Path]) -> bool:
+    return any(root == other or other in root.parents for other in others)
 
 
 def _admit(call: CaptureCall) -> _Write:

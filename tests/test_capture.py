@@ -206,6 +206,37 @@ def test_shared_empirical_root_is_refused(tmp_path: Path) -> None:
     assert not (empirical / "stacked-pr-merge-base.md").exists()
 
 
+def test_episodic_directory_inside_empirical_writes_nothing(tmp_path: Path) -> None:
+    empirical = tmp_path / ".strata"
+    episodic = empirical / "episodic"
+    empirical.mkdir()
+    episodic.mkdir()
+    (empirical / "sentinel.md").write_text("empirical-sentinel\n", encoding="utf-8")
+    config = tmp_path / "okf-core.toml"
+    config.write_text(
+        "\n".join(
+            [
+                "[bundles.episodic]",
+                'bundle_root = ".strata/episodic"',
+                'profile = "episodic"',
+                "",
+                "[bundles.empirical]",
+                'bundle_root = ".strata"',
+                'profile = "empirical"',
+                "",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    before = _paths(tmp_path)
+    outcome = correct(config, _explicit())
+
+    assert isinstance(outcome, Refused)
+    assert outcome.reason == "correct writes only the episodic bundle"
+    assert _paths(tmp_path) == before
+    assert not (episodic / "stacked-pr-merge-base.md").exists()
+
+
 def test_hook_trigger_writes_one_entry(tmp_path: Path) -> None:
     config = _project(tmp_path)
     outcome = correct(config, _replace(_explicit(), trigger="hook", source_id="hook-correction"))
