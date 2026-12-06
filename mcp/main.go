@@ -85,7 +85,7 @@ func newHandler(store, python string, config policy) http.Handler {
 	})
 
 	handler := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server },
-		&mcp.StreamableHTTPOptions{JSONResponse: true})
+		&mcp.StreamableHTTPOptions{JSONResponse: true, SessionTimeout: 30 * time.Minute})
 	return auth.RequireBearerToken(func(_ context.Context, token string, _ *http.Request) (*auth.TokenInfo, error) {
 		s := config.Seats[token]
 		if s.ID == "" || (s.Role != "reader" && s.Role != "writer") {
