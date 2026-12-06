@@ -35,3 +35,28 @@ only, adds a source for each occurrence, and leaves existing sources unchanged
 on rerun. Marked tool output reports a refusal without writing. The Python
 `strata.analyze` function accepts reader-supplied `TranscriptText` records;
 the bundled reader supports Claude Code only.
+
+## Corrections MCP (local synthetic fixture)
+
+With Go 1.25+, install Strata and the `okf` CLI in an active Python environment.
+Start a local Streamable HTTP server against the checked-in synthetic fixture:
+
+```sh
+cd mcp
+go run . -store ../fixtures/okf-core.toml -config testdata/policy.json
+```
+
+Connect an MCP client to `http://127.0.0.1:8080/mcp` with an
+`Authorization: Bearer …` header using a fixture token from the policy.
+Both seats can call `corrections_list` (no arguments) and `corrections_get`
+(`key`). Only a writer can call `corrections_record` (`key`, `source_id`).
+The server policy binds each approved source to its correction text, resource,
+and human verifier; the authenticated seat is recorded separately as invocation
+audit in the optional episodic `invocations` field. Retrying the same key and
+source changes nothing. A distinct source increments the count without
+replacing the original text.
+
+Use a copy of `fixtures/` if you don't want writes in the checkout. Run
+`go test ./...` from `mcp/` with `python3`, `strata`, and `okf` on `PATH`.
+Use one server and no other writers to the store. This setup is for synthetic
+fixtures only; review hosted integration separately before using real data.

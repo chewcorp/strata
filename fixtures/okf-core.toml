@@ -3,6 +3,7 @@
 # profile files. Gold is out of scope for this milestone.
 
 [profiles.episodic]
+optional_frontmatter = ["invocations"]
 required_frontmatter = [
   "sources",
   "generated",

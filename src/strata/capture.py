@@ -69,6 +69,7 @@ class CaptureCall:
     source_resource: str = ""
     verified_by: str = ""
     at: str = ""
+    invoked_by: str = ""
 
 
 @dataclass(frozen=True)
@@ -119,6 +120,7 @@ class _Write:
     source: _Source
     verified_by: str
     at: str
+    invoked_by: str
 
 
 @dataclass(frozen=True)
@@ -246,6 +248,7 @@ def _admit(call: CaptureCall) -> _Write:
         source=_Source(call.source_id, call.source_resource),
         verified_by=call.verified_by,
         at=_clock(call.at),
+        invoked_by=call.invoked_by,
     )
 
 
@@ -290,6 +293,11 @@ def _apply(project: Path, root: Path, write: _Write) -> Recorded:
             verified=(_Verified(write.verified_by, write.at),),
             extras={},
         )
+    if write.invoked_by:
+        entry.extras["invocations"] = {
+            **entry.extras.get("invocations", {}),
+            write.source.id: {"by": write.invoked_by, "verified_by": write.verified_by},
+        }
     _atomic_write(destination, _render(entry))
     return _recorded("written", project, destination, entry)
 
