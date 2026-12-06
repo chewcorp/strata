@@ -1,4 +1,4 @@
-<!-- kitchen-cook-block v3 (source: chewcorp/kitchen docs/cook-block.md; copy verbatim) -->
+<!-- kitchen-cook-block v4 (source: chewcorp/kitchen docs/cook-block.md; copy verbatim) -->
 
 ## Cook rules
 
@@ -22,6 +22,9 @@
   is declined as out of proportion, name the trigger and why it is rare, and
   leave the thread for a human reviewer. Never add locks, retries or repair
   paths for concurrency or branch states nobody has hit.
+  A broken config or unsupported layout is the caller's; document the intended
+  setup instead of guarding against it. When Russell calls a guard unrealistic
+  or out of proportion, remove the guard and its tests, not just the test.
 - A design that needs Russell to add a secret, token, permission or setting is
   his decision before you build it. Offer a design that needs no setup first.
 - Keep a PR in draft until its checks are green and it needs no further change
