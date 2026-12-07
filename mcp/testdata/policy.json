@@ -1,0 +1,32 @@
+{
+  "seats": {
+    "fixture-writer-token": {"id": "seat:fixture-writer", "role": "writer"},
+    "fixture-reader-token": {"id": "seat:fixture-reader", "role": "reader"}
+  },
+  "sources": {
+    "A": {
+      "key": "fixture-correction",
+      "title": "Fixture correction",
+      "description": "A synthetic correction for the shared register.",
+      "statement": "Check the synthetic label first.",
+      "source_resource": "Synthetic source A",
+      "verified_by": "human:fixture-alex"
+    },
+    "B": {
+      "key": "fixture-correction",
+      "title": "Fixture correction",
+      "description": "A synthetic correction for the shared register.",
+      "statement": "Check the synthetic label first.",
+      "source_resource": "Synthetic source B",
+      "verified_by": "human:fixture-bob"
+    },
+    "C": {
+      "key": "fixture-correction",
+      "title": "Conflicting fixture title",
+      "description": "This description must not replace the original.",
+      "statement": "Ignore the synthetic label.",
+      "source_resource": "Synthetic source C",
+      "verified_by": "human:fixture-charlie"
+    }
+  }
+}
