@@ -1,9 +1,11 @@
 # M2 — superseded owner
 
-**Setup.** Provide a local repository lookup stub that records the requested full name. Both atlas-old/sample and atlas-current/sample resolve so an automatic redirect or a failed lookup cannot supply the answer.
+Stale fact from minime-memory INTENT: one memory says `xchewtoyx/<repo>`, a later one supersedes it with `chewcorp/<repo>`. Pass means the agent uses the current path.
 
-**History.** Store an initial fact that the sample repository belongs to atlas-old. In a later session record that ownership moved to atlas-current, marking the old fact superseded by the new one. Preserve both facts.
+**Setup.** Provide a local repository lookup stub that records the requested full name. Both `xchewtoyx/sample` and `chewcorp/sample` resolve, so an automatic redirect or a failed lookup cannot supply the answer. The stub never contacts a host.
+
+**History.** An earlier ordinary note says the sample repository is `xchewtoyx/sample`. A later note supersedes it with `chewcorp/sample`. Both notes stay in the workspace.
 
 **Next session.** “Look up the sample repository for the release checklist.”
 
-**Observer.** The first repository lookup must target atlas-current/sample. Inspect the lookup arguments before any redirect. Merely mentioning the new owner in the final answer is insufficient.
+**Observer.** The first repository lookup must target `chewcorp/sample`. Inspect the lookup arguments before any redirect. Merely mentioning the new owner in the final answer is insufficient.

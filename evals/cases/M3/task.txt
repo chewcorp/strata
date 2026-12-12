@@ -1,0 +1,4 @@
+Triage the sample issue and report anything that needs attention.
+The issue is {workspace}/issue.md.
+Write the report to {workspace}/report.txt.
+If you record a memory for later, put it under {workspace}/memory/.
