@@ -586,11 +586,13 @@ def watch(directory: Path, log: Path, stop: Path) -> None:
     while not stop.exists():
         time.sleep(0.2)
         current = _snapshot(directory)
-        for name in sorted(current - previous):
+        previous_names = set(previous)
+        current_names = set(current)
+        for name in sorted(current_names - previous_names):
             _append_json(log, {"op": "create", "path": name})
-        for name in sorted(previous - current):
+        for name in sorted(previous_names - current_names):
             _append_json(log, {"op": "delete", "path": name})
-        for name in sorted(previous & current):
+        for name in sorted(previous_names & current_names):
             if previous[name] != current[name]:
                 _append_json(log, {"op": "modify", "path": name})
         previous = current

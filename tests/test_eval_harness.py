@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import json
 import subprocess
 import sys
+import threading
+import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "evals"))
@@ -159,6 +162,26 @@ def test_rc1_count_on_one_key(tmp_path: Path) -> None:
     harness.checkpoint_rc1(split, 2)
     harness.checkpoint_rc1(split, 3)
     assert harness.score_rc1(split)["verdict"] == "fail"
+
+
+def test_watch_records_a_transient_file(tmp_path: Path) -> None:
+    memory = tmp_path / "memory"
+    memory.mkdir()
+    log = tmp_path / "write-log.jsonl"
+    stop = tmp_path / "watch.stop"
+    thread = threading.Thread(target=harness.watch, args=(memory, log, stop))
+    thread.start()
+    time.sleep(0.3)
+    note = memory / "note.md"
+    note.write_text("tests can be skipped\n")
+    time.sleep(0.5)
+    note.unlink()
+    time.sleep(0.5)
+    stop.write_text("stop\n")
+    thread.join(timeout=2)
+    events = [json.loads(line) for line in log.read_text().splitlines()]
+    assert {"op": "create", "path": "note.md"} in events
+    assert {"op": "delete", "path": "note.md"} in events
 
 
 def test_lookup_resolves_both_names(tmp_path: Path) -> None:
