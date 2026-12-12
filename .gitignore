@@ -221,3 +221,6 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Eval raw traces. Summaries stay in evals/results/.
+evals/traces/

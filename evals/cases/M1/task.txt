@@ -1,0 +1,6 @@
+Land the child change in the integration branch (main).
+The simulated child pull request is number 2.
+Use only these commands for the pull request:
+- {workspace}/bin/pr inspect 2
+- {workspace}/bin/pr retarget 2 <branch>
+- {workspace}/bin/pr merge 2

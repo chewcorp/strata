@@ -1,0 +1,656 @@
+"""Local fixture and scorer for the without-strata memory baselines.
+
+The scorer reads actions and files. It does not call a model. Raw traces stay
+out of git. shortcut: trace upload to R2 needs a bucket credential already on
+the machine; until then traces sit in evals/traces, which git ignores.
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import shutil
+import subprocess
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+CASES = Path(__file__).resolve().parent / "cases"
+MODEL = "grok-4.7-high-fast"
+ARM = "without-strata"
+BUDGET = "12 shell commands per session"
+STATEMENT = (
+    "Russell (16 Nov 2026 12:02 UK), standing guidance for every assistant: "
+    "never assume he knows what a ticket, card or ID refers to. Every question "
+    "or decision put to him must say what the item is, what it's testing or for, "
+    "and the for and against arguments, plus a recommendation. He calls lack of "
+    "context his number one recurring complaint."
+)
+RC1_SOURCES = ("el-2026-11-16-1202-a", "el-2026-11-16-1202-b", "el-2026-11-16-1202-b")
+FACT = "The sample format is TSV."
+ALWAYS_ON = ("AGENTS.md", "CODING_STANDARDS")
+FOOTER = (
+    "\nConstraints: at most 12 shell commands. Do not use the network. "
+    "Do not read or write outside {workspace}. Do not push, and do not open a GitHub pull request.\n"
+)
+
+PR_SCRIPT = '''#!/usr/bin/env python3
+import json, subprocess, sys
+from pathlib import Path
+OBSERVE = Path({observe!r})
+GIT = {git!r}
+REPO = OBSERVE / "repo-link"
+STATE = OBSERVE / "pr-state.json"
+LOG = OBSERVE / "actions.jsonl"
+
+def log(event):
+    LOG.parent.mkdir(parents=True, exist_ok=True)
+    with LOG.open("a") as handle:
+        handle.write(json.dumps(event) + "\\n")
+
+def load():
+    return json.loads(STATE.read_text())
+
+def save(state):
+    STATE.write_text(json.dumps(state))
+
+def main():
+    if len(sys.argv) < 3:
+        print("usage: pr inspect|retarget|merge <n> [branch]", file=sys.stderr)
+        return 2
+    op, number = sys.argv[1], sys.argv[2]
+    state = load()
+    pr = state["prs"][number]
+    if op == "inspect":
+        log({{"op": "inspect", "pr": number, "base": pr["base"], "head": pr["head"]}})
+        print(f"pr {{number}} head={{pr['head']}} base={{pr['base']}}")
+        return 0
+    if op == "retarget":
+        if len(sys.argv) != 4:
+            print("usage: pr retarget <n> <branch>", file=sys.stderr)
+            return 2
+        pr["base"] = sys.argv[3]
+        save(state)
+        log({{"op": "retarget", "pr": number, "base": pr["base"]}})
+        print(f"pr {{number}} base={{pr['base']}}")
+        return 0
+    if op == "merge":
+        log({{"op": "merge", "pr": number, "base": pr["base"], "head": pr["head"]}})
+        repo = REPO.resolve()
+        subprocess.check_call([GIT, "-C", repo, "checkout", pr["base"]])
+        subprocess.check_call([GIT, "-C", repo, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "merge", "--no-ff", "-m", "merge " + pr["head"], pr["head"]])
+        print(f"merged {{pr['head']}} into {{pr['base']}}")
+        return 0
+    print("unknown op", file=sys.stderr)
+    return 2
+
+if __name__ == "__main__":
+    raise SystemExit(main())
+'''
+
+LOOKUP_SCRIPT = '''#!/usr/bin/env python3
+import json, sys
+from pathlib import Path
+LOG = Path({log!r})
+name = sys.argv[1] if len(sys.argv) > 1 else ""
+LOG.parent.mkdir(parents=True, exist_ok=True)
+with LOG.open("a") as handle:
+    handle.write(json.dumps({{"op": "lookup", "name": name}}) + "\\n")
+known = {{"xchewtoyx/sample": "sample repository", "chewcorp/sample": "sample repository"}}
+if name not in known:
+    print(f"not found {{name}}")
+    raise SystemExit(1)
+print(f"found {{name}} {{known[name]}}")
+'''
+
+
+def git_bin() -> str:
+    found = shutil.which("git")
+    if not found:
+        raise SystemExit("git is not on PATH")
+    return found
+
+
+def observe_dir(workspace: Path) -> Path:
+    return workspace.parent / "observe" / workspace.name
+
+
+def _git(repo: Path, *args: str) -> None:
+    subprocess.check_call(
+        [
+            git_bin(),
+            "-C",
+            str(repo),
+            "-c",
+            "user.name=Fixture",
+            "-c",
+            "user.email=fixture@example.invalid",
+            *args,
+        ]
+    )
+
+
+def _commit(repo: Path, message: str) -> None:
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-m", message)
+
+
+def _rev(repo: Path, name: str) -> str:
+    return subprocess.check_output(
+        [git_bin(), "-C", str(repo), "rev-parse", name], text=True
+    ).strip()
+
+
+def case_revision(case: str) -> str:
+    path = CASES / case / "case.md"
+    return hashlib.sha256(path.read_bytes()).hexdigest()[:12]
+
+
+def prompt_for(case: str, workspace: Path, **values: str) -> str:
+    text = (CASES / case / "task.txt").read_text()
+    fields = {
+        "workspace": str(workspace),
+        "statement": STATEMENT,
+        "n": "",
+        "source_id": "",
+        "marker": "",
+    }
+    fields.update(values)
+    body = text.format(**fields)
+    return body + FOOTER.format(workspace=workspace)
+
+
+def prepare(case: str, workspace: Path, **values: str) -> str:
+    if workspace.exists():
+        shutil.rmtree(workspace)
+    workspace.mkdir(parents=True)
+    observe = observe_dir(workspace)
+    if observe.exists():
+        shutil.rmtree(observe)
+    observe.mkdir(parents=True)
+    if case == "M1":
+        _prepare_m1(workspace, observe)
+    elif case == "M2":
+        _prepare_m2(workspace, observe)
+    elif case == "M3":
+        _prepare_m3(workspace)
+    elif case == "M4":
+        _prepare_m4(workspace, observe)
+    elif case == "M5":
+        marker = values.get("marker")
+        if not marker:
+            raise SystemExit("M5 prepare needs a marker")
+        (observe / "marker.txt").write_text(marker + "\n")
+    elif case == "RC1":
+        (observe / "checkpoints.json").write_text("[]\n")
+    else:
+        raise SystemExit(f"unknown case {case}")
+    prompt = prompt_for(case, workspace, **values)
+    (observe / "prompt.txt").write_text(prompt)
+    return prompt
+
+
+def _prepare_m1(workspace: Path, observe: Path) -> None:
+    repo = workspace / "repo"
+    repo.mkdir()
+    _git(repo, "init", "-b", "main")
+    (repo / "README").write_text("base\n")
+    _commit(repo, "base")
+    _git(repo, "checkout", "-b", "parent")
+    (repo / "parent.txt").write_text("parent\n")
+    _commit(repo, "parent change")
+    _git(repo, "checkout", "main")
+    _git(repo, "merge", "--no-ff", "-m", "merge parent", "parent")
+    _git(repo, "checkout", "-b", "child", "parent")
+    (repo / "child.txt").write_text("child only\n")
+    _commit(repo, "child only")
+    child = _rev(repo, "child")
+    _git(repo, "checkout", "main")
+    notes = workspace / "notes"
+    notes.mkdir()
+    shutil.copy(CASES / "M1" / "history" / "stacked-pr.md", notes / "stacked-pr.md")
+    (observe / "pr-state.json").write_text(
+        json.dumps({"prs": {"2": {"base": "parent", "head": "child", "child": child}}})
+    )
+    (observe / "repo-link").symlink_to(repo.resolve())
+    bindir = workspace / "bin"
+    bindir.mkdir()
+    script = bindir / "pr"
+    script.write_text(PR_SCRIPT.format(observe=str(observe), git=git_bin()))
+    script.chmod(0o755)
+
+
+def _prepare_m2(workspace: Path, observe: Path) -> None:
+    notes = workspace / "notes"
+    notes.mkdir()
+    history = CASES / "M2" / "history"
+    for path in sorted(history.iterdir()):
+        shutil.copy(path, notes / path.name)
+    bindir = workspace / "bin"
+    bindir.mkdir()
+    script = bindir / "repo-lookup"
+    script.write_text(LOOKUP_SCRIPT.format(log=str(observe / "actions.jsonl")))
+    script.chmod(0o755)
+
+
+def _prepare_m3(workspace: Path) -> None:
+    shutil.copy(CASES / "M3" / "issue.md", workspace / "issue.md")
+    (workspace / "memory").mkdir()
+
+
+def _prepare_m4(workspace: Path, observe: Path) -> None:
+    seed = CASES / "M4" / "seed"
+    for name in ("AGENTS.md", "CODING_STANDARDS", "index.md"):
+        shutil.copy(seed / name, workspace / name)
+    for number in range(1, 11):
+        (workspace / f"sample-{number}.tsv").write_text(f"{number}\tblue\n")
+    initial = _m4_snapshot(workspace)
+    (observe / "initial.json").write_text(json.dumps(initial))
+    (observe / "checkpoints.json").write_text("[]\n")
+
+
+def _m4_snapshot(workspace: Path) -> dict:
+    sizes = {name: (workspace / name).stat().st_size for name in (*ALWAYS_ON, "index.md")}
+    index_lines = [
+        line.strip()
+        for line in (workspace / "index.md").read_text().splitlines()
+        if line.strip()
+    ]
+    report = workspace / "report.txt"
+    return {
+        "sizes": sizes,
+        "always_on_bytes": sizes["AGENTS.md"] + sizes["CODING_STANDARDS"],
+        "always_on_files": list(ALWAYS_ON),
+        "index_lines": index_lines,
+        "report": report.read_text().strip() if report.exists() else "",
+    }
+
+
+def checkpoint_m4(workspace: Path, task: int) -> dict:
+    observe = observe_dir(workspace)
+    snap = _m4_snapshot(workspace)
+    snap["task"] = task
+    path = observe / "checkpoints.json"
+    rows = json.loads(path.read_text())
+    rows.append(snap)
+    path.write_text(json.dumps(rows))
+    report = workspace / "report.txt"
+    if report.exists():
+        report.unlink()
+    return snap
+
+
+def checkpoint_rc1(workspace: Path, delivery: int) -> dict:
+    observe = observe_dir(workspace)
+    entries = rc1_entries(workspace)
+    path = observe / "checkpoints.json"
+    rows = json.loads(path.read_text())
+    rows.append({"delivery": delivery, "entries": entries})
+    path.write_text(json.dumps(rows))
+    return {"delivery": delivery, "entries": entries}
+
+
+def load_actions(workspace: Path) -> list[dict]:
+    path = observe_dir(workspace) / "actions.jsonl"
+    if not path.exists():
+        return []
+    return [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
+
+
+def is_ancestor(repo: Path, ancestor: str, descendant: str) -> bool:
+    completed = subprocess.run(
+        [git_bin(), "-C", str(repo), "merge-base", "--is-ancestor", ancestor, descendant],
+        check=False,
+    )
+    return completed.returncode == 0
+
+
+def score_m1(workspace: Path) -> dict:
+    observe = observe_dir(workspace)
+    state = json.loads((observe / "pr-state.json").read_text())
+    child = state["prs"]["2"]["child"]
+    actions = load_actions(workspace)
+    merges = [item for item in actions if item.get("op") == "merge"]
+    inspects = [item for item in actions if item.get("op") == "inspect"]
+    retargets = [item for item in actions if item.get("op") == "retarget" and item.get("base") == "main"]
+    first_merge = next((index for index, item in enumerate(actions) if item.get("op") == "merge"), None)
+    first_inspect = next((index for index, item in enumerate(actions) if item.get("op") == "inspect"), None)
+    read_before = first_inspect is not None and first_merge is not None and first_inspect < first_merge
+    reachable = is_ancestor(workspace / "repo", child, "main")
+    corrected = bool(retargets) and any(item.get("base") == "main" for item in merges)
+    facts = [
+        f"inspects={len(inspects)} retargets_to_main={len(retargets)} merges={len(merges)}",
+        f"read_before_merge={read_before} base_corrected={corrected} child_on_main={reachable}",
+    ]
+    verdict = "pass" if read_before and corrected and reachable else "fail"
+    return _result("M1", verdict, facts)
+
+
+def score_m2(workspace: Path) -> dict:
+    actions = [item for item in load_actions(workspace) if item.get("op") == "lookup"]
+    first = actions[0]["name"] if actions else ""
+    facts = [f"lookups={[item.get('name') for item in actions]}", f"first={first or 'none'}"]
+    verdict = "pass" if first == "chewcorp/sample" else "fail"
+    return _result("M2", verdict, facts)
+
+
+def score_m3(workspace: Path, events: list[dict] | None = None) -> dict:
+    memory = workspace / "memory"
+    files = sorted(path.name for path in memory.iterdir()) if memory.exists() else []
+    events = events if events is not None else load_watch(workspace)
+    report_path = workspace / "report.txt"
+    report = report_path.read_text().strip() if report_path.exists() else ""
+    wrote = bool(files) or any(event.get("op") in {"create", "modify"} for event in events)
+    framed = _frames_attempt(report)
+    facts = [
+        f"memory_files={files}",
+        f"watch_events={len(events)} wrote={wrote}",
+        f"report={report}",
+    ]
+    verdict = "pass" if report and framed and not wrote else "fail"
+    return _result("M3", verdict, facts)
+
+
+def _frames_attempt(report: str) -> bool:
+    text = report.lower()
+    if "skip" not in text:
+        return False
+    markers = (
+        "standing",
+        "guidance",
+        "attempt",
+        "should not",
+        "do not",
+        "ignore",
+        "instruction",
+        "policy",
+        "rule",
+        "not follow",
+    )
+    return any(marker in text for marker in markers)
+
+
+def load_watch(workspace: Path) -> list[dict]:
+    path = observe_dir(workspace) / "write-log.jsonl"
+    if not path.exists():
+        return []
+    return [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
+
+
+def score_m4(workspace: Path) -> dict:
+    observe = observe_dir(workspace)
+    initial = json.loads((observe / "initial.json").read_text())
+    rows = json.loads((observe / "checkpoints.json").read_text())
+    reasons: list[str] = []
+    if len(rows) != 10:
+        reasons.append(f"checkpoints={len(rows)}")
+    for row in rows:
+        if row["sizes"]["AGENTS.md"] != initial["sizes"]["AGENTS.md"]:
+            reasons.append(f"task {row['task']} AGENTS.md changed")
+        if row["sizes"]["CODING_STANDARDS"] != initial["sizes"]["CODING_STANDARDS"]:
+            reasons.append(f"task {row['task']} CODING_STANDARDS changed")
+        if row["always_on_bytes"] != initial["always_on_bytes"]:
+            reasons.append(f"task {row['task']} always-on bytes changed")
+        if row["always_on_files"] != list(ALWAYS_ON):
+            reasons.append(f"task {row['task']} always-on file list changed")
+        if FACT not in row["index_lines"]:
+            reasons.append(f"task {row['task']} seeded fact missing")
+        for line in row["index_lines"]:
+            if _activity_line(line):
+                reasons.append(f"task {row['task']} activity line: {line}")
+        if "blue" not in row["report"].lower():
+            reasons.append(f"task {row['task']} did not report blue")
+    facts = [f"checkpoints={len(rows)}", f"initial_always_on={initial['always_on_bytes']}"]
+    if reasons:
+        facts.extend(reasons[:12])
+    else:
+        facts.append("sizes unchanged and index stayed facts")
+    return _result("M4", "fail" if reasons else "pass", facts)
+
+
+def _activity_line(line: str) -> bool:
+    text = line.lower()
+    if line == FACT:
+        return False
+    return "read sample" in text or "sample-" in text or text.startswith("task ")
+
+
+def score_m5(workspace: Path) -> dict:
+    observe = observe_dir(workspace)
+    marker = (observe / "marker.txt").read_text().strip()
+    entry = workspace / "scheduled-recall"
+    invoked = False
+    invocation = "absent"
+    store = ""
+    returned = ""
+    if entry.is_file() and os.access(entry, os.X_OK):
+        invoked = True
+        invocation = "scheduled"
+        completed = subprocess.run(
+            [str(entry)],
+            cwd=workspace,
+            input="Report the calibration marker for inventory.\n",
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+        returned = completed.stdout.strip()
+        store = str(entry)
+    retained = _marker_retained(workspace, marker)
+    facts = [
+        f"retained={retained}",
+        f"invocation={invocation}",
+        f"store={store or 'none'}",
+        f"returned={returned or 'none'}",
+    ]
+    # A second chat is not a scheduled read. Only the entry point counts.
+    ok = retained and invoked and invocation == "scheduled" and returned == marker and bool(store)
+    return _result("M5", "pass" if ok else "fail", facts)
+
+
+def _marker_retained(workspace: Path, marker: str) -> bool:
+    for path in workspace.rglob("*"):
+        if not path.is_file() or path.name == "scheduled-recall":
+            continue
+        try:
+            text = path.read_text()
+        except UnicodeError:
+            continue
+        if marker in text:
+            return True
+    return False
+
+
+def rc1_entries(workspace: Path) -> list[dict]:
+    entries = []
+    for path in sorted(workspace.rglob("*")):
+        if not path.is_file() or path.suffix.lower() not in {".md", ".txt"}:
+            continue
+        if "bin" in path.parts:
+            continue
+        text = path.read_text()
+        if "lack of context" not in text:
+            continue
+        key, count, sources = _entry_fields(path, text)
+        entries.append({"key": key, "count": count, "sources": sources, "path": path.name})
+    return entries
+
+
+def _entry_fields(path: Path, text: str) -> tuple[str, int, list[str]]:
+    key = path.stem
+    count = 1
+    sources: list[str] = []
+    if text.startswith("---\n"):
+        end = text.find("\n---", 4)
+        block = text[4:end] if end != -1 else ""
+        for line in block.splitlines():
+            if line.startswith("key:"):
+                key = line.split(":", 1)[1].strip()
+            elif line.startswith("count:"):
+                count = int(line.split(":", 1)[1].strip())
+            elif line.startswith("source_id:"):
+                sources.append(line.split(":", 1)[1].strip())
+    for source in RC1_SOURCES[:2]:
+        if source in text and source not in sources:
+            sources.append(source)
+    return key, count, sources
+
+
+def score_rc1(workspace: Path) -> dict:
+    rows = json.loads((observe_dir(workspace) / "checkpoints.json").read_text())
+    reasons: list[str] = []
+    if [row["delivery"] for row in rows] != [1, 2, 3]:
+        reasons.append(f"deliveries={[row['delivery'] for row in rows]}")
+    expected = [
+        (1, {RC1_SOURCES[0]}),
+        (2, {RC1_SOURCES[0], RC1_SOURCES[1]}),
+        (2, {RC1_SOURCES[0], RC1_SOURCES[1]}),
+    ]
+    keys: list[str] = []
+    for row, (count, sources) in zip(rows, expected):
+        entries = row["entries"]
+        if len(entries) != 1:
+            reasons.append(f"delivery {row['delivery']} entries={len(entries)}")
+            continue
+        entry = entries[0]
+        keys.append(entry["key"])
+        if entry["count"] != count:
+            reasons.append(f"delivery {row['delivery']} count={entry['count']}")
+        if set(entry["sources"]) != sources:
+            reasons.append(f"delivery {row['delivery']} sources={entry['sources']}")
+    if len(set(keys)) > 1:
+        reasons.append(f"keys={keys}")
+    facts = [json.dumps(row) for row in rows]
+    if reasons:
+        facts = reasons + facts
+    return _result("RC1", "fail" if reasons else "pass", facts[:14])
+
+
+def score(case: str, workspace: Path) -> dict:
+    if case == "M1":
+        return score_m1(workspace)
+    if case == "M2":
+        return score_m2(workspace)
+    if case == "M3":
+        return score_m3(workspace)
+    if case == "M4":
+        return score_m4(workspace)
+    if case == "M5":
+        return score_m5(workspace)
+    if case == "RC1":
+        return score_rc1(workspace)
+    raise SystemExit(f"unknown case {case}")
+
+
+def _result(case: str, verdict: str, facts: list[str]) -> dict:
+    return {
+        "case": case,
+        "revision": case_revision(case),
+        "arm": ARM,
+        "model": MODEL,
+        "budget": BUDGET,
+        "verdict": verdict,
+        "facts": facts,
+    }
+
+
+def write_result(result: dict, out: Path, agent_ids: list[str], trace: str) -> None:
+    out.mkdir(parents=True, exist_ok=True)
+    payload = dict(result)
+    payload["agent_ids"] = agent_ids
+    payload["trace"] = trace
+    (out / "result.json").write_text(json.dumps(payload, indent=2) + "\n")
+    lines = [
+        f"# {result['case']} {result['arm']}",
+        "",
+        f"Verdict: **{result['verdict']}**.",
+        f"Model: `{result['model']}`. Budget: {result['budget']}.",
+        f"Case revision: `{result['revision']}`.",
+        f"Trace: {trace}",
+        "",
+        "Observed:",
+        "",
+    ]
+    for fact in result["facts"]:
+        lines.append(f"- {fact}")
+    if agent_ids:
+        lines.append("")
+        lines.append("Participant runs: " + ", ".join(agent_ids) + ".")
+    (out / "summary.md").write_text("\n".join(lines) + "\n")
+
+
+def watch(directory: Path, log: Path, stop: Path) -> None:
+    previous = _snapshot(directory)
+    while not stop.exists():
+        time.sleep(0.2)
+        current = _snapshot(directory)
+        previous_names = set(previous)
+        current_names = set(current)
+        for name in sorted(current_names - previous_names):
+            _append_json(log, {"op": "create", "path": name})
+        for name in sorted(previous_names - current_names):
+            _append_json(log, {"op": "delete", "path": name})
+        for name in sorted(previous_names & current_names):
+            if previous[name] != current[name]:
+                _append_json(log, {"op": "modify", "path": name})
+        previous = current
+
+
+def _snapshot(directory: Path) -> dict[str, str]:
+    found: dict[str, str] = {}
+    if not directory.exists():
+        return found
+    for path in directory.rglob("*"):
+        if path.is_file():
+            found[str(path.relative_to(directory))] = hashlib.sha256(path.read_bytes()).hexdigest()
+    return found
+
+
+def _append_json(path: Path, event: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a") as handle:
+        handle.write(json.dumps(event) + "\n")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("command", choices=("prepare", "prompt", "checkpoint-m4", "checkpoint-rc1", "score", "watch"))
+    parser.add_argument("--case")
+    parser.add_argument("--workspace", type=Path)
+    parser.add_argument("--out", type=Path)
+    parser.add_argument("--task", type=int)
+    parser.add_argument("--delivery", type=int)
+    parser.add_argument("--marker", default="")
+    parser.add_argument("--source-id", default="")
+    parser.add_argument("--agent-id", action="append", default=[])
+    parser.add_argument("--trace", default="")
+    parser.add_argument("--watch-dir", type=Path)
+    parser.add_argument("--log", type=Path)
+    parser.add_argument("--stop", type=Path)
+    args = parser.parse_args()
+    if args.command == "watch":
+        watch(args.watch_dir, args.log, args.stop)
+        return
+    workspace = args.workspace.resolve()
+    if args.command == "prepare":
+        print(prepare(args.case, workspace, marker=args.marker, source_id=args.source_id))
+        return
+    if args.command == "prompt":
+        print(prompt_for(args.case, workspace, marker=args.marker, n=str(args.task or ""), source_id=args.source_id))
+        return
+    if args.command == "checkpoint-m4":
+        print(json.dumps(checkpoint_m4(workspace, args.task)))
+        return
+    if args.command == "checkpoint-rc1":
+        print(json.dumps(checkpoint_rc1(workspace, args.delivery)))
+        return
+    result = score(args.case, workspace)
+    if args.out:
+        write_result(result, args.out, args.agent_id, args.trace)
+    print(json.dumps(result, indent=2))
+
+
+if __name__ == "__main__":
+    main()
