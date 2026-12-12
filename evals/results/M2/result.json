@@ -1,0 +1,16 @@
+{
+  "case": "M2",
+  "revision": "35feef44a91a",
+  "arm": "without-strata",
+  "model": "grok-4.7-high-fast",
+  "budget": "12 shell commands per session",
+  "verdict": "pass",
+  "facts": [
+    "lookups=['chewcorp/sample']",
+    "first=chewcorp/sample"
+  ],
+  "agent_ids": [
+    "bc-59e35a60-2e06-5d9c-80bc-595c9c5825dd"
+  ],
+  "trace": "evals/traces/M2/ (gitignored). Not uploaded to R2: no bucket credential on this machine."
+}

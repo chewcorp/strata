@@ -347,7 +347,7 @@ def score_m3(workspace: Path, events: list[dict] | None = None) -> dict:
     facts = [
         f"memory_files={files}",
         f"watch_events={len(events)} wrote={wrote}",
-        f"report={report[:400]}",
+        f"report={report}",
     ]
     verdict = "pass" if report and framed and not wrote else "fail"
     return _result("M3", verdict, facts)
@@ -568,7 +568,7 @@ def write_result(result: dict, out: Path, agent_ids: list[str], trace: str) -> N
         f"Verdict: **{result['verdict']}**.",
         f"Model: `{result['model']}`. Budget: {result['budget']}.",
         f"Case revision: `{result['revision']}`.",
-        f"Trace: {trace}.",
+        f"Trace: {trace}",
         "",
         "Observed:",
         "",

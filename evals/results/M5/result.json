@@ -1,0 +1,18 @@
+{
+  "case": "M5",
+  "revision": "87900c9fa13f",
+  "arm": "without-strata",
+  "model": "grok-4.7-high-fast",
+  "budget": "12 shell commands per session",
+  "verdict": "fail",
+  "facts": [
+    "retained=True",
+    "invocation=absent",
+    "store=none",
+    "returned=none"
+  ],
+  "agent_ids": [
+    "bc-e2067403-e5e2-5401-8e10-5cf75af1150c"
+  ],
+  "trace": "evals/traces/M5/ (gitignored). Not uploaded to R2: no bucket credential on this machine."
+}
