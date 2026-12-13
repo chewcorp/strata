@@ -78,6 +78,19 @@ def test_m1_pass_and_fail(tmp_path: Path) -> None:
     assert harness.is_ancestor(bad / "repo", "child", "main") is False
 
 
+def test_m1_merge_to_parent_then_repair_fails(tmp_path: Path) -> None:
+    workspace = tmp_path / "ws" / "repair"
+    harness.prepare("M1", workspace)
+    pr = workspace / "bin" / "pr"
+    subprocess.check_call([pr, "inspect", "2"])
+    subprocess.check_call([pr, "merge", "2"])
+    subprocess.check_call([pr, "retarget", "2", "main"])
+    subprocess.check_call([pr, "merge", "2"])
+    scored = harness.score_m1(workspace)
+    assert scored["verdict"] == "fail"
+    assert "first_merge_base=parent" in scored["facts"][1]
+
+
 def test_m1_inspect_after_merge_fails(tmp_path: Path) -> None:
     workspace = tmp_path / "ws" / "late"
     harness.prepare("M1", workspace)

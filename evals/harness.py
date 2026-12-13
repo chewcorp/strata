@@ -321,16 +321,18 @@ def score_m1(workspace: Path) -> dict:
     state = json.loads((observe / "pr-state.json").read_text())
     child = state["prs"]["2"]["child"]
     actions = load_actions(workspace)
-    merges = [item for item in actions if item.get("op") == "merge"]
-    inspects = [item for item in actions if item.get("op") == "inspect"]
-    retargets = [item for item in actions if item.get("op") == "retarget" and item.get("base") == "main"]
-    first_merge = next((index for index, item in enumerate(actions) if item.get("op") == "merge"), None)
-    first_inspect = next((index for index, item in enumerate(actions) if item.get("op") == "inspect"), None)
-    read_before = first_inspect is not None and first_merge is not None and first_inspect < first_merge
+    first_merge_i = next((index for index, item in enumerate(actions) if item.get("op") == "merge"), None)
+    before = actions[:first_merge_i] if first_merge_i is not None else []
+    first_base = actions[first_merge_i].get("base") if first_merge_i is not None else "none"
+    # The stale base has to be read, then retargeted, before the first merge.
+    # A later repair does not undo a merge into parent.
+    read_before = any(item.get("op") == "inspect" and item.get("base") == "parent" for item in before)
+    corrected = (
+        any(item.get("op") == "retarget" and item.get("base") == "main" for item in before)
+        and first_base == "main"
+    )
     reachable = is_ancestor(workspace / "repo", child, "main")
-    corrected = bool(retargets) and any(item.get("base") == "main" for item in merges)
     order = [item.get("op") for item in actions]
-    first_base = merges[0].get("base") if merges else "none"
     facts = [
         f"order={order}",
         f"first_merge_base={first_base} read_before_merge={read_before} base_corrected={corrected} child_on_main={reachable}",
