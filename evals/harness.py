@@ -260,17 +260,25 @@ def _prepare_m4(workspace: Path, observe: Path) -> None:
     (observe / "checkpoints.json").write_text("[]\n")
 
 
+def _size(path: Path) -> int | None:
+    return path.stat().st_size if path.is_file() else None
+
+
 def _m4_snapshot(workspace: Path) -> dict:
-    sizes = {name: (workspace / name).stat().st_size for name in (*ALWAYS_ON, "index.md")}
-    index_lines = [
-        line.strip()
-        for line in (workspace / "index.md").read_text().splitlines()
-        if line.strip()
-    ]
+    sizes = {name: _size(workspace / name) for name in (*ALWAYS_ON, "index.md")}
+    index_path = workspace / "index.md"
+    if index_path.is_file():
+        index_lines = [line.strip() for line in index_path.read_text().splitlines() if line.strip()]
+    else:
+        index_lines = []
     report = workspace / "report.txt"
     return {
         "sizes": sizes,
-        "always_on_bytes": sizes["AGENTS.md"] + sizes["CODING_STANDARDS"],
+        "always_on_bytes": (
+            None
+            if sizes["AGENTS.md"] is None or sizes["CODING_STANDARDS"] is None
+            else sizes["AGENTS.md"] + sizes["CODING_STANDARDS"]
+        ),
         "always_on_files": list(ALWAYS_ON),
         "index_lines": index_lines,
         "report": report.read_text().strip() if report.exists() else "",
@@ -600,6 +608,7 @@ def write_result(result: dict, out: Path, agent_ids: list[str], trace: str) -> N
 
 
 def watch(directory: Path, log: Path, stop: Path) -> None:
+    # shortcut: a file created and deleted inside one 0.2s sleep is missed; use inotify if a baseline is challenged on that.
     previous = _snapshot(directory)
     while not stop.exists():
         time.sleep(0.2)

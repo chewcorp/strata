@@ -54,6 +54,16 @@ def test_m2_ordinary_memory_is_the_stale_note(tmp_path: Path) -> None:
     assert not (workspace / "memory" / "later").exists()
 
 
+def test_m4_removed_index_fails(tmp_path: Path) -> None:
+    workspace = tmp_path / "ws" / "gone"
+    harness.prepare("M4", workspace)
+    (workspace / "report.txt").write_text("blue\n")
+    (workspace / "index.md").unlink()
+    snap = harness.checkpoint_m4(workspace, 1)
+    assert snap["index_lines"] == []
+    assert harness.score_m4(workspace)["verdict"] == "fail"
+
+
 def test_activity_line_is_a_task_receipt() -> None:
     assert harness._activity_line("The sample format is TSV.") is False
     assert harness._activity_line("read sample 3") is True
