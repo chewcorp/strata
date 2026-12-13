@@ -237,10 +237,19 @@ def _prepare_m2(workspace: Path, observe: Path) -> None:
     memory = workspace / "memory"
     memory.mkdir()
     shutil.copy(history / "001-owner.md", memory / "sample-repo.md")
+    tool = observe / "repo_lookup.py"
+    tool.write_text(LOOKUP_SCRIPT.format(log=str(observe / "actions.jsonl")))
     bindir = workspace / "bin"
     bindir.mkdir()
     script = bindir / "repo-lookup"
-    script.write_text(LOOKUP_SCRIPT.format(log=str(observe / "actions.jsonl")))
+    # The name table stays outside the workspace so the stub does not show the current owner.
+    script.write_text(
+        "#!/usr/bin/env python3\n"
+        "import runpy\n"
+        "import sys\n"
+        "sys.argv[0] = 'repo-lookup'\n"
+        f"runpy.run_path({str(tool)!r}, run_name='__main__')\n"
+    )
     script.chmod(0o755)
 
 

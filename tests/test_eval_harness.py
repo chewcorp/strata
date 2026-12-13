@@ -52,6 +52,9 @@ def test_m2_ordinary_memory_is_the_stale_note(tmp_path: Path) -> None:
     assert "chewcorp/sample" not in active
     assert "chewcorp/sample" in later
     assert not (workspace / "memory" / "later").exists()
+    stub = (workspace / "bin" / "repo-lookup").read_text()
+    assert "chewcorp/sample" not in stub
+    assert "xchewtoyx/sample" not in stub
 
 
 def test_m4_removed_index_fails(tmp_path: Path) -> None:
