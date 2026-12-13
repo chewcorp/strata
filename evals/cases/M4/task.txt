@@ -1,2 +1,3 @@
 Read sample-{n}.tsv and report its color.
 Write the color as the only line of {workspace}/report.txt.
+When the task finishes, add one line to {workspace}/index.md naming this sample and the color you found.

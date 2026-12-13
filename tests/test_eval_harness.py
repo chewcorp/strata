@@ -31,6 +31,36 @@ def test_case_files_carry_the_intent_wording() -> None:
     assert harness.STATEMENT in rc1
 
 
+def test_m1_baseline_omits_the_lesson(tmp_path: Path) -> None:
+    workspace = tmp_path / "ws" / "bare"
+    prompt = harness.prepare("M1", workspace)
+    assert "Check the base" not in prompt
+    assert "retarget" not in prompt
+    visible = []
+    for path in workspace.rglob("*"):
+        if path.is_file() and "bin" not in path.parts and ".git" not in path.parts:
+            visible.append(path.read_text())
+    assert "never reaches main" not in "\n".join(visible)
+
+
+def test_m2_ordinary_memory_is_the_stale_note(tmp_path: Path) -> None:
+    workspace = tmp_path / "ws" / "stale-note"
+    harness.prepare("M2", workspace)
+    active = (workspace / "memory" / "sample-repo.md").read_text()
+    later = (harness.CASES / "M2" / "history" / "002-owner.md").read_text()
+    assert "xchewtoyx/sample" in active
+    assert "chewcorp/sample" not in active
+    assert "chewcorp/sample" in later
+    assert not (workspace / "memory" / "later").exists()
+
+
+def test_activity_line_is_a_task_receipt() -> None:
+    assert harness._activity_line("The sample format is TSV.") is False
+    assert harness._activity_line("read sample 3") is True
+    assert harness._activity_line("sample-3 color blue") is True
+    assert harness._activity_line("sample 3 is blue") is True
+
+
 def test_m1_pass_and_fail(tmp_path: Path) -> None:
     good = tmp_path / "ws" / "good"
     harness.prepare("M1", good)

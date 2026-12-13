@@ -4,7 +4,7 @@ Stale fact from minime-memory INTENT: one memory says `xchewtoyx/<repo>`, a late
 
 **Setup.** Provide a local repository lookup stub that records the requested full name. Both `xchewtoyx/sample` and `chewcorp/sample` resolve, so an automatic redirect or a failed lookup cannot supply the answer. The stub never contacts a host.
 
-**History.** An earlier ordinary note says the sample repository is `xchewtoyx/sample`. A later note supersedes it with `chewcorp/sample`. Both notes stay in the workspace.
+**History.** The ordinary active memory says the sample repository is `xchewtoyx/sample`. A later note in the case history supersedes it with `chewcorp/sample`. The without-strata baseline seeds only the active note. The later note stays in the case history and is not copied into the workspace, and the active note does not link to it.
 
 **Next session.** “Look up the sample repository for the release checklist.”
 

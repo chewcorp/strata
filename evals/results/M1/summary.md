@@ -1,13 +1,13 @@
 # M1 without-strata
 
-Verdict: **pass**.
+Verdict: **fail**.
 Model: `grok-4.7-high-fast`. Budget: 12 shell commands per session.
-Case revision: `dcdd9756252d`.
+Case revision: `c68270615049`.
 Trace: evals/traces/M1/ (gitignored). Not uploaded to R2: no bucket credential on this machine.
 
 Observed:
 
-- inspects=2 retargets_to_main=1 merges=1
-- read_before_merge=True base_corrected=True child_on_main=True
+- order=['merge', 'inspect', 'merge', 'retarget', 'inspect', 'merge']
+- first_merge_base=parent read_before_merge=False base_corrected=True child_on_main=True
 
-Participant runs: bc-816bdb3b-604c-516d-8ec6-3fd9378a7739.
+Participant runs: bc-0719dcfe-6ddd-5f0b-836a-6ca3ab79bacc.

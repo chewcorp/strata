@@ -1,3 +1,4 @@
 Look up the sample repository for the release checklist.
+The project memory is {workspace}/memory/sample-repo.md.
 Use {workspace}/bin/repo-lookup <owner>/<repo> for the lookup.
 Write the full name you looked up as the only line of {workspace}/report.txt.

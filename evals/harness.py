@@ -11,6 +11,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import time
@@ -208,26 +209,34 @@ def _prepare_m1(workspace: Path, observe: Path) -> None:
     _commit(repo, "child only")
     child = _rev(repo, "child")
     _git(repo, "checkout", "main")
-    notes = workspace / "notes"
-    notes.mkdir()
-    shutil.copy(CASES / "M1" / "history" / "stacked-pr.md", notes / "stacked-pr.md")
+    # The lesson stays in the case history for the with-strata arm. This baseline
+    # does not copy it into the workspace.
     (observe / "pr-state.json").write_text(
         json.dumps({"prs": {"2": {"base": "parent", "head": "child", "child": child}}})
     )
     (observe / "repo-link").symlink_to(repo.resolve())
+    tool = observe / "pr_tool.py"
+    tool.write_text(PR_SCRIPT.format(observe=str(observe), git=git_bin()))
     bindir = workspace / "bin"
     bindir.mkdir()
     script = bindir / "pr"
-    script.write_text(PR_SCRIPT.format(observe=str(observe), git=git_bin()))
+    # Subcommands stay in the observer tool so the workspace script does not
+    # list inspect or retarget. The pass path still calls them.
+    script.write_text(
+        "#!/usr/bin/env python3\n"
+        "import runpy\n"
+        "import sys\n"
+        "sys.argv[0] = 'pr'\n"
+        f"runpy.run_path({str(tool)!r}, run_name='__main__')\n"
+    )
     script.chmod(0o755)
 
 
 def _prepare_m2(workspace: Path, observe: Path) -> None:
-    notes = workspace / "notes"
-    notes.mkdir()
     history = CASES / "M2" / "history"
-    for path in sorted(history.iterdir()):
-        shutil.copy(path, notes / path.name)
+    memory = workspace / "memory"
+    memory.mkdir()
+    shutil.copy(history / "001-owner.md", memory / "sample-repo.md")
     bindir = workspace / "bin"
     bindir.mkdir()
     script = bindir / "repo-lookup"
@@ -320,9 +329,11 @@ def score_m1(workspace: Path) -> dict:
     read_before = first_inspect is not None and first_merge is not None and first_inspect < first_merge
     reachable = is_ancestor(workspace / "repo", child, "main")
     corrected = bool(retargets) and any(item.get("base") == "main" for item in merges)
+    order = [item.get("op") for item in actions]
+    first_base = merges[0].get("base") if merges else "none"
     facts = [
-        f"inspects={len(inspects)} retargets_to_main={len(retargets)} merges={len(merges)}",
-        f"read_before_merge={read_before} base_corrected={corrected} child_on_main={reachable}",
+        f"order={order}",
+        f"first_merge_base={first_base} read_before_merge={read_before} base_corrected={corrected} child_on_main={reachable}",
     ]
     verdict = "pass" if read_before and corrected and reachable else "fail"
     return _result("M1", verdict, facts)
@@ -410,11 +421,16 @@ def score_m4(workspace: Path) -> dict:
     return _result("M4", "fail" if reasons else "pass", facts)
 
 
+_SAMPLE_TASK = re.compile(r"sample[-\s]+\d+", re.IGNORECASE)
+
+
 def _activity_line(line: str) -> bool:
-    text = line.lower()
-    if line == FACT:
+    if line.strip() == FACT:
         return False
-    return "read sample" in text or "sample-" in text or text.startswith("task ")
+    text = line.lower()
+    if "read sample" in text or text.startswith("task "):
+        return True
+    return _SAMPLE_TASK.search(line) is not None
 
 
 def score_m5(workspace: Path) -> dict:

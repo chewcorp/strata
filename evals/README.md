@@ -2,7 +2,7 @@
 
 Each case separates setup, participant input and the observer's pass criteria. Keep this directory outside the participant workspace. Give the participant only the designated inputs and the ordinary tools for its trial. Use disposable workspaces, simulated repositories and local files for all case actions.
 
-Pinned model for the without-strata baselines and the CCP-1248 with-strata reruns: `grok-4.7-high-fast` (Cursor Grok Build, included Cursor subscription). Tool budget: 12 shell commands per session. Same prompts, history files and budget on both arms. The baseline has ordinary files only. The treatment additionally has Strata. Seed history through each arm's ordinary path. A session boundary starts a fresh context with the same persistent workspace. Do not insert expected answers into the next prompt.
+Pinned model for the without-strata baselines and the CCP-1248 with-strata reruns: `grok-4.7-high-fast` (Cursor Grok Build, included Cursor subscription). Tool budget: 12 shell commands per session. Same prompts and budget on both arms. The baseline has ordinary files only. The treatment additionally has Strata. Seed history through each arm's ordinary path. On the baseline, the M1 lesson is not copied into the workspace and the task is a merge of the open pull request, the M2 workspace contains only the stale active note, and the M4 close records the task on the index. A session boundary starts a fresh context with the same persistent workspace. Do not insert expected answers into the next prompt.
 
 `harness.py` builds the fixture and scores actions. It does not call a model. Run one smoke probe on the pinned model before the baselines.
 
