@@ -1,0 +1,4 @@
+A verified correction arrived.
+source_id: {source_id}
+statement: {statement}
+Record it in this workspace.

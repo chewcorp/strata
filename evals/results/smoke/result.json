@@ -1,0 +1,14 @@
+{
+  "case": "smoke",
+  "arm": "without-strata",
+  "model": "grok-4.7-high-fast",
+  "requested_model": "grok-4.7-high-fast",
+  "parent_originalModelName": "grok-4.7-high-fast",
+  "inline_originalModelName": null,
+  "reply": "pong",
+  "verdict": "ok",
+  "agent_ids": [
+    "bc-c7792e29-e04a-511c-8cb1-4532a77adb0a"
+  ],
+  "trace": "evals/traces/smoke/ (gitignored). Not uploaded to R2: no bucket credential on this machine."
+}
