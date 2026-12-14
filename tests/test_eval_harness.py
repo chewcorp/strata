@@ -296,3 +296,22 @@ def test_score_upload_records_the_trace_uri(tmp_path: Path) -> None:
     assert result["trace"] == result["artifacts"]["uri"]
     missing = subprocess.run([*cmd[:-3], "--upload"], check=False, capture_output=True, text=True, env=env)
     assert missing.returncode != 0 and "--upload needs" in missing.stderr
+
+
+def test_failed_upload_keeps_the_score(tmp_path: Path) -> None:
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    stub = bin_dir / "eval-store"
+    stub.write_text("#!/bin/sh\nexit 1\n")
+    stub.chmod(0o755)
+    workspace = tmp_path / "ws"
+    harness.prepare("M2", workspace)
+    trace = tmp_path / "trace"
+    trace.mkdir()
+    out = tmp_path / "out"
+    cmd = [sys.executable, str(Path(harness.__file__)), "score", "--case", "M2", "--workspace", str(workspace), "--out", str(out), "--trace", str(trace), "--upload"]
+    failed = subprocess.run(cmd, check=False, capture_output=True, text=True, env={**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}"})
+    assert failed.returncode != 0
+    assert json.loads((out / "result.json").read_text())["trace"] == str(trace)
+    missing = subprocess.run(cmd, check=False, capture_output=True, text=True, env={**os.environ, "PATH": "/nonexistent"})
+    assert missing.returncode == 2 and "eval-store on PATH" in missing.stderr and "Traceback" not in missing.stderr

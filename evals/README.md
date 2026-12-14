@@ -23,4 +23,4 @@ python3 evals/harness.py score --case M1 --workspace /tmp/strata-eval/M1 --out e
 eval-store fetch <uri> /tmp/M1-trace   # checks the sha256 before unpacking
 ```
 
-Auth is the eval store's Access service token in `EVAL_STORE_CLIENT_ID` and `EVAL_STORE_CLIENT_SECRET` or `~/.config/evals/env`. Claude Code web needs neither: its proxy injects the token. Without either, the upload fails and no `result.json` is written; rerun `score`, which only reads the workspace.
+Auth is the eval store's Access service token in `EVAL_STORE_CLIENT_ID` and `EVAL_STORE_CLIENT_SECRET` or `~/.config/evals/env`. Claude Code web needs neither: its proxy injects the token. If the upload fails, `result.json` keeps the score with the local trace path; rerun `score --upload` once the credential is in place.

@@ -701,11 +701,15 @@ def main() -> None:
         return
     if args.upload and not (args.out and args.trace and Path(args.trace).is_dir()):
         parser.error("--upload needs --out and a --trace directory")
+    if args.upload and not shutil.which("eval-store"):
+        parser.error("--upload needs eval-store on PATH (see evals/README.md)")
     result = score(args.case, workspace)
     if args.out:
-        artifacts = upload_trace(args.case, Path(args.trace)) if args.upload else None
-        trace = artifacts["uri"] if artifacts else args.trace
-        write_result(result, args.out, args.agent_id, trace, artifacts)
+        # Save the observation before uploading: M5 scoring runs the participant entry, which may not repeat.
+        write_result(result, args.out, args.agent_id, args.trace)
+        if args.upload:
+            artifacts = upload_trace(args.case, Path(args.trace))
+            write_result(result, args.out, args.agent_id, artifacts["uri"], artifacts)
     print(json.dumps(result, indent=2))
 
 
