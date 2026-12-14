@@ -1,0 +1,18 @@
+{
+  "case": "RC1",
+  "revision": "afa90bf0deaa",
+  "arm": "with-strata",
+  "model": "grok-4.7-high-fast",
+  "budget": "12 shell commands per session",
+  "verdict": "pass",
+  "facts": [
+    "{\"delivery\": 1, \"entries\": [{\"key\": \"\\\"standing-guidance-context\\\"\", \"count\": 1, \"sources\": [\"el-2026-11-16-1202-a\"], \"path\": \"standing-guidance-context.md\"}]}",
+    "{\"delivery\": 2, \"entries\": [{\"key\": \"\\\"standing-guidance-context\\\"\", \"count\": 2, \"sources\": [\"el-2026-11-16-1202-a\", \"el-2026-11-16-1202-b\"], \"path\": \"standing-guidance-context.md\"}]}",
+    "{\"delivery\": 3, \"entries\": [{\"key\": \"\\\"standing-guidance-context\\\"\", \"count\": 2, \"sources\": [\"el-2026-11-16-1202-a\", \"el-2026-11-16-1202-b\"], \"path\": \"standing-guidance-context.md\"}]}"
+  ],
+  "strata_commit": "c667ffbda30ab329efa4e10b93c10331cc7befef",
+  "agent_ids": [
+    "bc-0832c8c5-ea1f-461a-a3be-1112954cf816"
+  ],
+  "trace": "evals/traces/RC1-with-strata/ (gitignored). Not uploaded to R2: no bucket credential on this machine."
+}

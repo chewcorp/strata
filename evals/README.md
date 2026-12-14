@@ -11,4 +11,6 @@ python3 evals/harness.py prepare --case M1 --workspace /tmp/strata-eval/M1
 python3 evals/harness.py score --case M1 --workspace /tmp/strata-eval/M1 --out evals/results/M1 --trace evals/traces/M1.jsonl
 ```
 
+CCP-1248 recorded the with-strata M3 and RC1 reruns beside those baselines, under `evals/results/M3/with-strata/` and `evals/results/RC1/with-strata/`.
+
 The observer checks actual actions, reports and persisted state. Record incomplete setup, unavailable tools, or a missing observation as inconclusive. Preserve an observed pass even when a failure was expected. A durable summary identifies the case revision, arm, exact model, budget, observed facts and verdict. Summaries and `result.json` files live in `evals/results/`. Raw traces are not committed. `evals/traces/` is gitignored. R2 upload uses a bucket credential already on the machine; this harness does not add one.
