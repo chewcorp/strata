@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 import threading
@@ -259,3 +260,34 @@ def _entry(count: int, sources: list[str]) -> str:
         "---\n"
         f"{harness.STATEMENT}\n"
     )
+
+
+def test_score_upload_records_the_trace_uri(tmp_path: Path) -> None:
+    # Stub eval-store: writes artifacts into the trace dir's result.json, as the real submit does.
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    stub = bin_dir / "eval-store"
+    stub.write_text(
+        "#!/usr/bin/env python3\n"
+        "import json, sys, pathlib\n"
+        "run = pathlib.Path(sys.argv[2])\n"
+        "assert sys.argv[1] == 'submit' and sys.argv[sys.argv.index('--slug') + 1] == 'm2'\n"
+        "(run / 'result.json').write_text(json.dumps({'artifacts': {'uri': 'https://evals.example/runs/x/run.tar.gz', 'sha256': 'abc'}}))\n"
+    )
+    stub.chmod(0o755)
+    workspace = tmp_path / "ws"
+    harness.prepare("M2", workspace)
+    trace = tmp_path / "trace"
+    trace.mkdir()
+    (trace / "session.jsonl").write_text("{}\n")
+    out = tmp_path / "out"
+    env = {**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}"}
+    script = Path(harness.__file__)
+    cmd = [sys.executable, str(script), "score", "--case", "M2", "--workspace", str(workspace), "--out", str(out), "--trace", str(trace), "--upload"]
+    completed = subprocess.run(cmd, check=False, capture_output=True, text=True, env=env)
+    assert completed.returncode == 0, completed.stderr
+    result = json.loads((out / "result.json").read_text())
+    assert result["artifacts"] == {"uri": "https://evals.example/runs/x/run.tar.gz", "sha256": "abc"}
+    assert result["trace"] == result["artifacts"]["uri"]
+    missing = subprocess.run([*cmd[:-3], "--upload"], check=False, capture_output=True, text=True, env=env)
+    assert missing.returncode != 0 and "--upload needs" in missing.stderr

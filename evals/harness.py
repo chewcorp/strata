@@ -1,8 +1,8 @@
 """Local fixture and scorer for the without-strata memory baselines.
 
 The scorer reads actions and files. It does not call a model. Raw traces stay
-out of git. shortcut: trace upload to R2 needs a bucket credential already on
-the machine; until then traces sit in evals/traces, which git ignores.
+out of git: they sit in evals/traces, which git ignores, and `score --upload`
+sends a case's trace dir to the eval store with `eval-store submit`.
 """
 
 from __future__ import annotations
@@ -591,11 +591,22 @@ def _result(case: str, verdict: str, facts: list[str]) -> dict:
     }
 
 
-def write_result(result: dict, out: Path, agent_ids: list[str], trace: str) -> None:
+def upload_trace(case: str, trace: Path) -> dict:
+    """Submit the trace dir; eval-store records {uri, sha256} in its result.json, which we return."""
+    subprocess.run(
+        ["eval-store", "submit", str(trace), "--harness", "strata-evals", "--slug", case.lower(), "--model", MODEL],
+        check=True,
+    )
+    return json.loads((trace / "result.json").read_text())["artifacts"]
+
+
+def write_result(result: dict, out: Path, agent_ids: list[str], trace: str, artifacts: dict | None = None) -> None:
     out.mkdir(parents=True, exist_ok=True)
     payload = dict(result)
     payload["agent_ids"] = agent_ids
     payload["trace"] = trace
+    if artifacts:
+        payload["artifacts"] = artifacts
     (out / "result.json").write_text(json.dumps(payload, indent=2) + "\n")
     lines = [
         f"# {result['case']} {result['arm']}",
@@ -662,6 +673,7 @@ def main() -> None:
     parser.add_argument("--source-id", default="")
     parser.add_argument("--agent-id", action="append", default=[])
     parser.add_argument("--trace", default="")
+    parser.add_argument("--upload", action="store_true", help="score: submit the --trace dir to the eval store")
     parser.add_argument("--watch-dir", type=Path)
     parser.add_argument("--log", type=Path)
     parser.add_argument("--stop", type=Path)
@@ -682,9 +694,13 @@ def main() -> None:
     if args.command == "checkpoint-rc1":
         print(json.dumps(checkpoint_rc1(workspace, args.delivery)))
         return
+    if args.upload and not (args.out and args.trace and Path(args.trace).is_dir()):
+        parser.error("--upload needs --out and a --trace directory")
     result = score(args.case, workspace)
     if args.out:
-        write_result(result, args.out, args.agent_id, args.trace)
+        artifacts = upload_trace(args.case, Path(args.trace)) if args.upload else None
+        trace = artifacts["uri"] if artifacts else args.trace
+        write_result(result, args.out, args.agent_id, trace, artifacts)
     print(json.dumps(result, indent=2))
 
 

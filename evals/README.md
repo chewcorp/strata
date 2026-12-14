@@ -12,3 +12,15 @@ python3 evals/harness.py score --case M1 --workspace /tmp/strata-eval/M1 --out e
 ```
 
 The observer checks actual actions, reports and persisted state. Record incomplete setup, unavailable tools, or a missing observation as inconclusive. Preserve an observed pass even when a failure was expected. A durable summary identifies the case revision, arm, exact model, budget, observed facts and verdict. Summaries and `result.json` files live in `evals/results/`. Raw traces are not committed. `evals/traces/` is gitignored. R2 upload uses a bucket credential already on the machine; this harness does not add one.
+
+## Trace upload
+
+Keep each case's raw trace in its own directory under `evals/traces/`, then score with `--upload`. The harness runs `eval-store submit` on that directory (harness `strata-evals`, slug the lower-cased case) and writes the returned `artifacts: {uri, sha256}` into the case's `result.json`, with `trace` set to the URI. Runs land in `runs/` of the eval store and expire after 30 days; `eval-store retain <uri>` keeps one.
+
+```sh
+pip install git+https://github.com/chewcorp/eval-store@v0.1.2
+python3 evals/harness.py score --case M1 --workspace /tmp/strata-eval/M1 --out evals/results/M1 --trace evals/traces/M1 --upload
+eval-store fetch <uri> /tmp/M1-trace   # checks the sha256 before unpacking
+```
+
+Auth is the eval store's Access service token in `EVAL_STORE_CLIENT_ID` and `EVAL_STORE_CLIENT_SECRET` or `~/.config/evals/env`. Claude Code web needs neither: its proxy injects the token. Without either, the upload fails and no `result.json` is written; rerun `score`, which only reads the workspace.
