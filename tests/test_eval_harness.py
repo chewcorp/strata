@@ -272,7 +272,10 @@ def test_score_upload_records_the_trace_uri(tmp_path: Path) -> None:
         "import json, sys, pathlib\n"
         "run = pathlib.Path(sys.argv[2])\n"
         "assert sys.argv[1] == 'submit' and sys.argv[sys.argv.index('--slug') + 1] == 'm2'\n"
-        "(run / 'result.json').write_text(json.dumps({'artifacts': {'uri': 'https://evals.example/runs/x/run.tar.gz', 'sha256': 'abc'}}))\n"
+        "rec = run / 'result.json'\n"
+        "assert rec.exists(), 'eval-store would fall back to metadata.json'\n"
+        "rec.write_text(json.dumps({'artifacts': {'uri': 'https://evals.example/runs/x/run.tar.gz', 'sha256': 'abc'}}))\n"
+        "print('submitted')\n"
     )
     stub.chmod(0o755)
     workspace = tmp_path / "ws"
@@ -280,12 +283,14 @@ def test_score_upload_records_the_trace_uri(tmp_path: Path) -> None:
     trace = tmp_path / "trace"
     trace.mkdir()
     (trace / "session.jsonl").write_text("{}\n")
+    (trace / "metadata.json").write_text("{}\n")  # trace data, not eval-store's record
     out = tmp_path / "out"
     env = {**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}"}
     script = Path(harness.__file__)
     cmd = [sys.executable, str(script), "score", "--case", "M2", "--workspace", str(workspace), "--out", str(out), "--trace", str(trace), "--upload"]
     completed = subprocess.run(cmd, check=False, capture_output=True, text=True, env=env)
     assert completed.returncode == 0, completed.stderr
+    assert json.loads(completed.stdout)["case"] == "M2"
     result = json.loads((out / "result.json").read_text())
     assert result["artifacts"] == {"uri": "https://evals.example/runs/x/run.tar.gz", "sha256": "abc"}
     assert result["trace"] == result["artifacts"]["uri"]

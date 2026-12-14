@@ -14,6 +14,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import time
 from pathlib import Path
 
@@ -593,9 +594,13 @@ def _result(case: str, verdict: str, facts: list[str]) -> dict:
 
 def upload_trace(case: str, trace: Path) -> dict:
     """Submit the trace dir; eval-store records {uri, sha256} in its result.json, which we return."""
+    record = trace / "result.json"
+    if not record.exists():
+        record.write_text("{}\n")  # else eval-store picks a metadata*.json in the trace as its record
     subprocess.run(
         ["eval-store", "submit", str(trace), "--harness", "strata-evals", "--slug", case.lower(), "--model", MODEL],
         check=True,
+        stdout=sys.stderr,  # keep stdout the score JSON
     )
     return json.loads((trace / "result.json").read_text())["artifacts"]
 
