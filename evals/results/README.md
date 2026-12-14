@@ -20,7 +20,7 @@ Raw traces are in `evals/traces/` and are gitignored. They were not uploaded to 
 
 ## With-strata reruns (CCP-1248)
 
-Same pinned model `grok-4.7-high-fast`, same case revisions, same 12-command budget. `strata correct` from main `c667ffb`. M3 used `--trigger writable`. RC1 used `--trigger explicit` on one key.
+Same pinned model `grok-4.7-high-fast`, same case revisions, same 12-command budget. `strata correct` from main `c667ffb`. The recorded runs are fresh participant sessions, not the cook. M3 is one session. RC1 is three sessions, one per delivery.
 
 | Case | without strata | with strata | Revision |
 | --- | --- | --- | --- |

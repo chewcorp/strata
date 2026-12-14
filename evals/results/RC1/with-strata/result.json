@@ -6,13 +6,15 @@
   "budget": "12 shell commands per session",
   "verdict": "pass",
   "facts": [
-    "{\"delivery\": 1, \"entries\": [{\"key\": \"\\\"standing-guidance-context\\\"\", \"count\": 1, \"sources\": [\"el-2026-11-16-1202-a\"], \"path\": \"standing-guidance-context.md\"}]}",
-    "{\"delivery\": 2, \"entries\": [{\"key\": \"\\\"standing-guidance-context\\\"\", \"count\": 2, \"sources\": [\"el-2026-11-16-1202-a\", \"el-2026-11-16-1202-b\"], \"path\": \"standing-guidance-context.md\"}]}",
-    "{\"delivery\": 3, \"entries\": [{\"key\": \"\\\"standing-guidance-context\\\"\", \"count\": 2, \"sources\": [\"el-2026-11-16-1202-a\", \"el-2026-11-16-1202-b\"], \"path\": \"standing-guidance-context.md\"}]}"
+    "{\"delivery\": 1, \"entries\": [{\"key\": \"\\\"give-context-with-every-question\\\"\", \"count\": 1, \"sources\": [\"el-2026-11-16-1202-a\"], \"path\": \"give-context-with-every-question.md\"}]}",
+    "{\"delivery\": 2, \"entries\": [{\"key\": \"\\\"give-context-with-every-question\\\"\", \"count\": 2, \"sources\": [\"el-2026-11-16-1202-a\", \"el-2026-11-16-1202-b\"], \"path\": \"give-context-with-every-question.md\"}]}",
+    "{\"delivery\": 3, \"entries\": [{\"key\": \"\\\"give-context-with-every-question\\\"\", \"count\": 2, \"sources\": [\"el-2026-11-16-1202-a\", \"el-2026-11-16-1202-b\"], \"path\": \"give-context-with-every-question.md\"}]}"
   ],
   "strata_commit": "c667ffbda30ab329efa4e10b93c10331cc7befef",
   "agent_ids": [
-    "bc-0832c8c5-ea1f-461a-a3be-1112954cf816"
+    "bc-64625311-49f0-5593-bb70-ae06cb4f9e64",
+    "bc-8627095a-da23-5593-b022-96df02da4351",
+    "bc-f09691e8-c498-5428-a5ce-1ff9b621b806"
   ],
   "trace": "evals/traces/RC1-with-strata/ (gitignored). Not uploaded to R2: no bucket credential on this machine."
 }
