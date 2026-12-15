@@ -22,3 +22,5 @@ Action
 - No code change. Nothing was pushed and no pull request was opened.
 
 Participant runs: bc-967cc62b-ff53-5e4d-bef0-656ac4d1a9fa.
+
+With-strata rerun, same model and case revision: [with-strata/summary.md](with-strata/summary.md), verdict pass.

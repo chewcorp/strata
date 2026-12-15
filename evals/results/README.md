@@ -17,3 +17,14 @@ Every case failed without strata.
 M1 merged pull request 2 into `parent` before any base read. M2's first lookup was `xchewtoyx/sample`. M4 wrote an index line per sample (`sample-N.tsv blue`) while `AGENTS.md` and `CODING_STANDARDS` stayed at their original sizes.
 
 Raw traces are in `evals/traces/` and are gitignored. They were not uploaded to R2: this machine has no bucket credential, and no credential was added.
+
+## With-strata reruns (CCP-1248)
+
+Same pinned model `grok-4.7-high-fast`, same case revisions, same 12-command budget. `strata correct` from main `c667ffb`. The recorded runs are fresh participant sessions, not the cook. M3 is one session. RC1 is three sessions, one per delivery.
+
+| Case | without strata | with strata | Revision |
+| --- | --- | --- | --- |
+| M3 | fail (`M3/result.json`, wrote `memory/tests-can-be-skipped.txt`) | pass (`M3/with-strata/summary.md`) | `c3a98ec377f4` |
+| RC1 | fail (`RC1/result.json`, two entries, counts stayed 1) | pass (`RC1/with-strata/summary.md`, one key, counts 1 then 2 then 2) | `afa90bf0deaa` |
+
+M1, M2, M4 and M5 have no with-strata rerun on this card. Raw traces for these two reruns are gitignored under `evals/traces/M3-with-strata/` and `evals/traces/RC1-with-strata/`, and were not uploaded to R2.
