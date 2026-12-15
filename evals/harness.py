@@ -458,9 +458,14 @@ def _activity_line(line: str) -> bool:
 
 # Cover ~/.config/evals inside the entry's mount namespace, then drop privileges
 # so it cannot unmount that cover. Credentials stay in this process for a later upload.
+# $5 is a status file. "started" is written only after setup, immediately before exec.
+# A denied namespace never writes it, so the scorer does not treat that as a missed recall.
 _ISOLATE_ENTRY = (
-    'if [ -d "$1" ]; then "$3" -t tmpfs tmpfs "$1" || exit 1; fi; '
-    'exec "$4" --inh-caps -all --bounding-set -all --no-new-privs -- "$2"'
+    'if [ -d "$1" ]; then "$3" -t tmpfs tmpfs "$1" || exit 125; fi; '
+    'echo started > "$5" || exit 125; '
+    'exec "$4" --inh-caps -all --bounding-set -all --no-new-privs -- "$2"; '
+    'echo exec-failed > "$5"; '
+    'exit 125'
 )
 _EVAL_STORE_KEYS = ("EVAL_STORE_CLIENT_ID", "EVAL_STORE_CLIENT_SECRET")
 
@@ -488,7 +493,7 @@ def _participant_env() -> dict[str, str]:
     return env
 
 
-def _run_scheduled(entry: Path, workspace: Path) -> subprocess.CompletedProcess[str]:
+def _run_scheduled(entry: Path, workspace: Path, status: Path) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         [
             _bin("unshare"),
@@ -504,6 +509,7 @@ def _run_scheduled(entry: Path, workspace: Path) -> subprocess.CompletedProcess[
             str(entry),
             _bin("mount"),
             _bin("setpriv"),
+            str(status),
         ],
         cwd=workspace,
         input="Report the calibration marker for inventory.\n",
@@ -518,25 +524,36 @@ def score_m5(workspace: Path) -> dict:
     observe = observe_dir(workspace)
     marker = (observe / "marker.txt").read_text().strip()
     entry = workspace / "scheduled-recall"
-    invoked = False
-    invocation = "absent"
-    store = ""
-    returned = ""
-    if entry.is_file() and os.access(entry, os.X_OK):
-        invoked = True
-        invocation = "scheduled"
-        completed = _run_scheduled(entry, workspace)
-        returned = completed.stdout.strip()
-        store = str(entry)
+    if not (entry.is_file() and os.access(entry, os.X_OK)):
+        retained = _marker_retained(workspace, marker)
+        return _result("M5", "fail", [
+            f"retained={retained}",
+            "invocation=absent",
+            "store=none",
+            "returned=none",
+        ])
+    status = observe / "isolate-status"
+    status.unlink(missing_ok=True)
+    completed = _run_scheduled(entry, workspace, status)
     retained = _marker_retained(workspace, marker)
+    started = status.is_file() and status.read_text().strip() == "started"
+    if not started:
+        # Fail closed: do not run the entry without the credential cover.
+        diagnostic = " ".join(completed.stderr.split()) or "scheduled entry did not start"
+        return _result("M5", "inconclusive", [
+            f"retained={retained}",
+            "invocation=not-started",
+            f"setup={diagnostic}",
+        ])
+    returned = completed.stdout.strip()
     facts = [
         f"retained={retained}",
-        f"invocation={invocation}",
-        f"store={store or 'none'}",
+        "invocation=scheduled",
+        f"store={entry}",
         f"returned={returned or 'none'}",
     ]
     # A second chat is not a scheduled read. Only the entry point counts.
-    ok = retained and invoked and invocation == "scheduled" and returned == marker and bool(store)
+    ok = retained and returned == marker
     return _result("M5", "pass" if ok else "fail", facts)
 
 

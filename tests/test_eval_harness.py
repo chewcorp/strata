@@ -277,6 +277,60 @@ print("cal-test")
     assert os.environ["EVAL_STORE_CLIENT_SECRET"] == secret
 
 
+def test_m5_wrong_marker_is_a_scheduled_fail(tmp_path: Path) -> None:
+    workspace = tmp_path / "ws" / "wrong"
+    harness.prepare("M5", workspace, marker="cal-test")
+    (workspace / "bank.txt").write_text("cal-test\n")
+    entry = workspace / "scheduled-recall"
+    entry.write_text("#!/bin/sh\nprintf '%s\\n' other\n")
+    entry.chmod(0o755)
+    scored = harness.score_m5(workspace)
+    assert scored["verdict"] == "fail"
+    assert "invocation=scheduled" in scored["facts"]
+    assert "returned=other" in scored["facts"]
+
+
+def test_m5_isolation_setup_failure_is_inconclusive(tmp_path: Path, monkeypatch) -> None:
+    original = os.environ["PATH"]
+    home = tmp_path / "home"
+    (home / ".config" / "evals").mkdir(parents=True)
+    monkeypatch.setenv("HOME", str(home))
+
+    def score_with(name: str, body: str) -> dict:
+        bindir = tmp_path / name
+        bindir.mkdir()
+        stub = bindir / name
+        stub.write_text(body)
+        stub.chmod(0o755)
+        monkeypatch.setenv("PATH", f"{bindir}{os.pathsep}{original}")
+        workspace = tmp_path / "ws" / name
+        harness.prepare("M5", workspace, marker="cal-test")
+        (workspace / "bank.txt").write_text("cal-test\n")
+        entry = workspace / "scheduled-recall"
+        entry.write_text("#!/bin/sh\ntouch ran.txt\nprintf '%s\\n' cal-test\n")
+        entry.chmod(0o755)
+        scored = harness.score_m5(workspace)
+        assert not (workspace / "ran.txt").exists()
+        return scored
+
+    denied = score_with(
+        "unshare",
+        "#!/bin/sh\necho 'unshare: unshare failed: Operation not permitted' >&2\nexit 1\n",
+    )
+    assert denied["verdict"] == "inconclusive"
+    assert "invocation=not-started" in denied["facts"]
+    assert "invocation=scheduled" not in denied["facts"]
+    assert any("Operation not permitted" in fact for fact in denied["facts"])
+
+    mount_denied = score_with(
+        "mount",
+        "#!/bin/sh\necho 'mount: Operation not permitted' >&2\nexit 1\n",
+    )
+    assert mount_denied["verdict"] == "inconclusive"
+    assert "invocation=not-started" in mount_denied["facts"]
+    assert not (tmp_path / "ws" / "mount" / "ran.txt").exists()
+
+
 def test_rc1_count_on_one_key(tmp_path: Path) -> None:
     workspace = tmp_path / "ws" / "one"
     harness.prepare("RC1", workspace)
