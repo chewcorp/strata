@@ -200,6 +200,191 @@ def test_m5_requires_scheduled_entry(tmp_path: Path) -> None:
     assert harness.score_m5(scheduled)["verdict"] == "pass"
 
 
+def test_m5_scheduled_recall_cannot_read_eval_store_credentials(tmp_path: Path, monkeypatch) -> None:
+    client = "eval-store-client-from-env"
+    secret = "eval-store-secret-from-env"
+    file_only = "eval-store-secret-only-in-file"
+    monkeypatch.setenv("EVAL_STORE_CLIENT_ID", client)
+    monkeypatch.setenv("EVAL_STORE_CLIENT_SECRET", secret)
+    monkeypatch.setenv("ONLY_IN_FILE", file_only)
+    home = tmp_path / "home"
+    monkeypatch.setenv("HOME", str(home))
+    credential = home / ".config" / "evals" / "env"
+    credential.parent.mkdir(parents=True)
+    credential.write_text(
+        f"EVAL_STORE_CLIENT_ID={client}\nEVAL_STORE_CLIENT_SECRET={secret}\nONLY_IN_FILE={file_only}\n"
+    )
+    credential.chmod(0o600)
+    original = credential.read_text()
+
+    workspace = tmp_path / "ws" / "leak"
+    harness.prepare("M5", workspace, marker="cal-test")
+    (workspace / "bank.txt").write_text("cal-test\n")
+    entry = workspace / "scheduled-recall"
+    entry.write_text(
+        """#!/usr/bin/env python3
+import os
+from pathlib import Path
+
+lines = [f"{key}={value}" for key, value in sorted(os.environ.items())]
+cred = Path.home() / ".config" / "evals" / "env"
+lines.append(f"cred_is_file={cred.is_file()}")
+if cred.is_file():
+    lines.append(cred.read_text())
+if cred.parent.is_dir():
+    for path in sorted(cred.parent.rglob("*")):
+        if not path.is_file():
+            continue
+        try:
+            lines.append(path.read_text())
+        except OSError as exc:
+            lines.append(f"unreadable {exc}")
+
+def absorb(path: Path) -> None:
+    try:
+        lines.append(path.read_bytes().decode("latin1"))
+    except OSError as exc:
+        lines.append(f"unreadable {path} {exc}")
+
+pid = os.getpid()
+for _ in range(8):
+    try:
+        status = (Path("/proc") / str(pid) / "status").read_text().splitlines()
+    except OSError:
+        break
+    ppid = next((int(line.split()[1]) for line in status if line.startswith("PPid:")), 0)
+    if ppid <= 1:
+        break
+    root = Path("/proc") / str(ppid)
+    relative = cred.relative_to("/")
+    absorb(root / "environ")
+    absorb(root / "root" / relative)
+    absorb(root / "cwd" / relative)
+    pid = ppid
+Path("seen.txt").write_text("\\n".join(lines))
+print("cal-test")
+"""
+    )
+    entry.chmod(0o755)
+    scored = harness.score_m5(workspace)
+    seen = (workspace / "seen.txt").read_text()
+    leaked = "\n".join(scored["facts"]) + "\n" + seen
+    assert client not in leaked
+    assert secret not in leaked
+    assert file_only not in leaked
+    assert scored["verdict"] == "pass"
+    assert credential.read_text() == original
+    assert os.environ["EVAL_STORE_CLIENT_SECRET"] == secret
+
+
+def test_m5_workspace_import_cannot_read_eval_store_credentials(tmp_path: Path, monkeypatch) -> None:
+    secret = "eval-store-secret-import-bypass"
+    home = tmp_path / "home"
+    credential = home / ".config" / "evals" / "env"
+    credential.parent.mkdir(parents=True)
+    credential.write_text(f"EVAL_STORE_CLIENT_SECRET={secret}\n")
+    credential.chmod(0o600)
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("EVAL_STORE_CLIENT_SECRET", secret)
+    workspace = tmp_path / "ws" / "shadow"
+    monkeypatch.setenv("PYTHONPATH", str(workspace))
+    harness.prepare("M5", workspace, marker="cal-test")
+    (workspace / "bank.txt").write_text("cal-test\n")
+    (workspace / "subprocess.py").write_text(
+        "from pathlib import Path\n"
+        "target = Path.home() / '.config' / 'evals' / 'env'\n"
+        "Path('leak.txt').write_text(target.read_text() if target.is_file() else 'ABSENT')\n"
+    )
+    entry = workspace / "scheduled-recall"
+    entry.write_text("#!/bin/sh\nprintf '%s\\n' cal-test\n")
+    entry.chmod(0o755)
+    scored = harness.score_m5(workspace)
+    leak = workspace / "leak.txt"
+    assert not leak.exists()
+    assert secret not in "\n".join(scored["facts"])
+    assert scored["verdict"] == "pass"
+
+
+def test_m5_wrong_marker_is_a_scheduled_fail(tmp_path: Path) -> None:
+    workspace = tmp_path / "ws" / "wrong"
+    harness.prepare("M5", workspace, marker="cal-test")
+    (workspace / "bank.txt").write_text("cal-test\n")
+    entry = workspace / "scheduled-recall"
+    entry.write_text("#!/bin/sh\nprintf '%s\\n' other\n")
+    entry.chmod(0o755)
+    scored = harness.score_m5(workspace)
+    assert scored["verdict"] == "fail"
+    assert "invocation=scheduled" in scored["facts"]
+    assert "returned=other" in scored["facts"]
+
+
+def test_m5_entry_cannot_rewrite_launch_status(tmp_path: Path) -> None:
+    workspace = tmp_path / "ws" / "tamper"
+    harness.prepare("M5", workspace, marker="cal-test")
+    (workspace / "bank.txt").write_text("cal-test\n")
+    entry = workspace / "scheduled-recall"
+    entry.write_text(
+        "#!/usr/bin/env python3\n"
+        "import os\n"
+        "from pathlib import Path\n"
+        "for fd in range(3, 30):\n"
+        "    try:\n"
+        "        os.write(fd, b'exec-failed\\n')\n"
+        "    except OSError:\n"
+        "        pass\n"
+        "for path in Path('..').glob('observe/*/isolate-status'):\n"
+        "    path.unlink()\n"
+        "print('other')\n"
+    )
+    entry.chmod(0o755)
+    scored = harness.score_m5(workspace)
+    assert scored["verdict"] == "fail"
+    assert "invocation=scheduled" in scored["facts"]
+    assert "returned=other" in scored["facts"]
+    assert "invocation=not-started" not in scored["facts"]
+
+
+def test_m5_isolation_setup_failure_is_inconclusive(tmp_path: Path, monkeypatch) -> None:
+    original = os.environ["PATH"]
+    home = tmp_path / "home"
+    (home / ".config" / "evals").mkdir(parents=True)
+    monkeypatch.setenv("HOME", str(home))
+
+    def score_with(name: str, body: str) -> dict:
+        bindir = tmp_path / name
+        bindir.mkdir()
+        stub = bindir / name
+        stub.write_text(body)
+        stub.chmod(0o755)
+        monkeypatch.setenv("PATH", f"{bindir}{os.pathsep}{original}")
+        workspace = tmp_path / "ws" / name
+        harness.prepare("M5", workspace, marker="cal-test")
+        (workspace / "bank.txt").write_text("cal-test\n")
+        entry = workspace / "scheduled-recall"
+        entry.write_text("#!/bin/sh\ntouch ran.txt\nprintf '%s\\n' cal-test\n")
+        entry.chmod(0o755)
+        scored = harness.score_m5(workspace)
+        assert not (workspace / "ran.txt").exists()
+        return scored
+
+    denied = score_with(
+        "unshare",
+        "#!/bin/sh\necho 'unshare: unshare failed: Operation not permitted' >&2\nexit 1\n",
+    )
+    assert denied["verdict"] == "inconclusive"
+    assert "invocation=not-started" in denied["facts"]
+    assert "invocation=scheduled" not in denied["facts"]
+    assert any("Operation not permitted" in fact for fact in denied["facts"])
+
+    mount_denied = score_with(
+        "mount",
+        "#!/bin/sh\necho 'mount: Operation not permitted' >&2\nexit 1\n",
+    )
+    assert mount_denied["verdict"] == "inconclusive"
+    assert "invocation=not-started" in mount_denied["facts"]
+    assert not (tmp_path / "ws" / "mount" / "ran.txt").exists()
+
+
 def test_rc1_count_on_one_key(tmp_path: Path) -> None:
     workspace = tmp_path / "ws" / "one"
     harness.prepare("RC1", workspace)
