@@ -511,6 +511,7 @@ def _run_scheduled(entry: Path, workspace: Path) -> tuple[subprocess.CompletedPr
                 "--map-root-user",
                 "--",
                 sys.executable,
+                "-I",  # cwd and PYTHONPATH must not satisfy this helper's imports
                 "-c",
                 _ISOLATE_ENTRY,
                 str(_eval_store_env_file().parent),

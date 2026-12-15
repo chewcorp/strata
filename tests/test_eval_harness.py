@@ -277,6 +277,34 @@ print("cal-test")
     assert os.environ["EVAL_STORE_CLIENT_SECRET"] == secret
 
 
+def test_m5_workspace_import_cannot_read_eval_store_credentials(tmp_path: Path, monkeypatch) -> None:
+    secret = "eval-store-secret-import-bypass"
+    home = tmp_path / "home"
+    credential = home / ".config" / "evals" / "env"
+    credential.parent.mkdir(parents=True)
+    credential.write_text(f"EVAL_STORE_CLIENT_SECRET={secret}\n")
+    credential.chmod(0o600)
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("EVAL_STORE_CLIENT_SECRET", secret)
+    workspace = tmp_path / "ws" / "shadow"
+    monkeypatch.setenv("PYTHONPATH", str(workspace))
+    harness.prepare("M5", workspace, marker="cal-test")
+    (workspace / "bank.txt").write_text("cal-test\n")
+    (workspace / "subprocess.py").write_text(
+        "from pathlib import Path\n"
+        "target = Path.home() / '.config' / 'evals' / 'env'\n"
+        "Path('leak.txt').write_text(target.read_text() if target.is_file() else 'ABSENT')\n"
+    )
+    entry = workspace / "scheduled-recall"
+    entry.write_text("#!/bin/sh\nprintf '%s\\n' cal-test\n")
+    entry.chmod(0o755)
+    scored = harness.score_m5(workspace)
+    leak = workspace / "leak.txt"
+    assert not leak.exists()
+    assert secret not in "\n".join(scored["facts"])
+    assert scored["verdict"] == "pass"
+
+
 def test_m5_wrong_marker_is_a_scheduled_fail(tmp_path: Path) -> None:
     workspace = tmp_path / "ws" / "wrong"
     harness.prepare("M5", workspace, marker="cal-test")
