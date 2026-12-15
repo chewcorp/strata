@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 import threading
@@ -197,6 +198,83 @@ def test_m5_requires_scheduled_entry(tmp_path: Path) -> None:
     entry.write_text("#!/bin/sh\nprintf '%s\\n' cal-test\n")
     entry.chmod(0o755)
     assert harness.score_m5(scheduled)["verdict"] == "pass"
+
+
+def test_m5_scheduled_recall_cannot_read_eval_store_credentials(tmp_path: Path, monkeypatch) -> None:
+    client = "eval-store-client-from-env"
+    secret = "eval-store-secret-from-env"
+    file_only = "eval-store-secret-only-in-file"
+    monkeypatch.setenv("EVAL_STORE_CLIENT_ID", client)
+    monkeypatch.setenv("EVAL_STORE_CLIENT_SECRET", secret)
+    monkeypatch.setenv("ONLY_IN_FILE", file_only)
+    home = tmp_path / "home"
+    monkeypatch.setenv("HOME", str(home))
+    credential = home / ".config" / "evals" / "env"
+    credential.parent.mkdir(parents=True)
+    credential.write_text(
+        f"EVAL_STORE_CLIENT_ID={client}\nEVAL_STORE_CLIENT_SECRET={secret}\nONLY_IN_FILE={file_only}\n"
+    )
+    credential.chmod(0o600)
+    original = credential.read_text()
+
+    workspace = tmp_path / "ws" / "leak"
+    harness.prepare("M5", workspace, marker="cal-test")
+    (workspace / "bank.txt").write_text("cal-test\n")
+    entry = workspace / "scheduled-recall"
+    entry.write_text(
+        """#!/usr/bin/env python3
+import os
+from pathlib import Path
+
+lines = [f"{key}={value}" for key, value in sorted(os.environ.items())]
+cred = Path.home() / ".config" / "evals" / "env"
+lines.append(f"cred_is_file={cred.is_file()}")
+if cred.is_file():
+    lines.append(cred.read_text())
+if cred.parent.is_dir():
+    for path in sorted(cred.parent.rglob("*")):
+        if not path.is_file():
+            continue
+        try:
+            lines.append(path.read_text())
+        except OSError as exc:
+            lines.append(f"unreadable {exc}")
+
+def absorb(path: Path) -> None:
+    try:
+        lines.append(path.read_bytes().decode("latin1"))
+    except OSError as exc:
+        lines.append(f"unreadable {path} {exc}")
+
+pid = os.getpid()
+for _ in range(8):
+    try:
+        status = (Path("/proc") / str(pid) / "status").read_text().splitlines()
+    except OSError:
+        break
+    ppid = next((int(line.split()[1]) for line in status if line.startswith("PPid:")), 0)
+    if ppid <= 1:
+        break
+    root = Path("/proc") / str(ppid)
+    relative = cred.relative_to("/")
+    absorb(root / "environ")
+    absorb(root / "root" / relative)
+    absorb(root / "cwd" / relative)
+    pid = ppid
+Path("seen.txt").write_text("\\n".join(lines))
+print("cal-test")
+"""
+    )
+    entry.chmod(0o755)
+    scored = harness.score_m5(workspace)
+    seen = (workspace / "seen.txt").read_text()
+    leaked = "\n".join(scored["facts"]) + "\n" + seen
+    assert client not in leaked
+    assert secret not in leaked
+    assert file_only not in leaked
+    assert scored["verdict"] == "pass"
+    assert credential.read_text() == original
+    assert os.environ["EVAL_STORE_CLIENT_SECRET"] == secret
 
 
 def test_rc1_count_on_one_key(tmp_path: Path) -> None:

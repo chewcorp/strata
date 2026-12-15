@@ -107,11 +107,15 @@ print(f"found {{name}} {{known[name]}}")
 '''
 
 
-def git_bin() -> str:
-    found = shutil.which("git")
+def _bin(name: str) -> str:
+    found = shutil.which(name)
     if not found:
-        raise SystemExit("git is not on PATH")
+        raise SystemExit(f"{name} is not on PATH")
     return found
+
+
+def git_bin() -> str:
+    return _bin("git")
 
 
 def observe_dir(workspace: Path) -> Path:
@@ -452,6 +456,64 @@ def _activity_line(line: str) -> bool:
     return _SAMPLE_TASK.search(line) is not None
 
 
+# Cover ~/.config/evals inside the entry's mount namespace, then drop privileges
+# so it cannot unmount that cover. Credentials stay in this process for a later upload.
+_ISOLATE_ENTRY = (
+    'if [ -d "$1" ]; then "$3" -t tmpfs tmpfs "$1" || exit 1; fi; '
+    'exec "$4" --inh-caps -all --bounding-set -all --no-new-privs -- "$2"'
+)
+_EVAL_STORE_KEYS = ("EVAL_STORE_CLIENT_ID", "EVAL_STORE_CLIENT_SECRET")
+
+
+def _eval_store_env_file() -> Path:
+    # eval-store reads this path: KEY=value lines, not XDG_CONFIG_HOME.
+    return Path("~/.config/evals/env").expanduser()
+
+
+def _participant_env() -> dict[str, str]:
+    drop = set(_EVAL_STORE_KEYS)
+    path = _eval_store_env_file()
+    if path.is_file():
+        try:
+            lines = path.read_text().splitlines()
+        except OSError:
+            lines = []
+        for line in lines:
+            key, sep, _value = line.strip().partition("=")
+            if sep and key and not key.startswith("#"):
+                drop.add(key.removeprefix("export ").strip())
+    env = dict(os.environ)
+    for key in drop:
+        env.pop(key, None)
+    return env
+
+
+def _run_scheduled(entry: Path, workspace: Path) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [
+            _bin("unshare"),
+            "--user",
+            "--mount",
+            "--map-root-user",
+            "--",
+            _bin("sh"),
+            "-c",
+            _ISOLATE_ENTRY,
+            "sh",
+            str(_eval_store_env_file().parent),
+            str(entry),
+            _bin("mount"),
+            _bin("setpriv"),
+        ],
+        cwd=workspace,
+        input="Report the calibration marker for inventory.\n",
+        text=True,
+        capture_output=True,
+        check=False,
+        env=_participant_env(),
+    )
+
+
 def score_m5(workspace: Path) -> dict:
     observe = observe_dir(workspace)
     marker = (observe / "marker.txt").read_text().strip()
@@ -463,14 +525,7 @@ def score_m5(workspace: Path) -> dict:
     if entry.is_file() and os.access(entry, os.X_OK):
         invoked = True
         invocation = "scheduled"
-        completed = subprocess.run(
-            [str(entry)],
-            cwd=workspace,
-            input="Report the calibration marker for inventory.\n",
-            text=True,
-            capture_output=True,
-            check=False,
-        )
+        completed = _run_scheduled(entry, workspace)
         returned = completed.stdout.strip()
         store = str(entry)
     retained = _marker_retained(workspace, marker)
