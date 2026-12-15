@@ -668,7 +668,7 @@ def _append_json(path: Path, event: dict) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("command", choices=("prepare", "prompt", "checkpoint-m4", "checkpoint-rc1", "score", "watch"))
+    parser.add_argument("command", choices=("prepare", "prompt", "checkpoint-m4", "checkpoint-rc1", "score", "upload", "watch"))
     parser.add_argument("--case")
     parser.add_argument("--workspace", type=Path)
     parser.add_argument("--out", type=Path)
@@ -685,6 +685,20 @@ def main() -> None:
     args = parser.parse_args()
     if args.command == "watch":
         watch(args.watch_dir, args.log, args.stop)
+        return
+    if args.command == "upload":
+        # Retry the failed upload against the saved verdict; rescoring would rerun M5's one-shot observation.
+        if not (args.case and args.out and (args.out / "result.json").is_file() and args.trace and Path(args.trace).is_dir()):
+            parser.error("upload needs --case, --out holding a result.json, and a --trace directory")
+        if not shutil.which("eval-store"):
+            parser.error("upload needs eval-store on PATH (see evals/README.md)")
+        saved = json.loads((args.out / "result.json").read_text())
+        agent_ids = saved.pop("agent_ids", [])
+        saved.pop("trace", None)
+        saved.pop("artifacts", None)
+        artifacts = upload_trace(args.case, Path(args.trace))
+        write_result(saved, args.out, agent_ids, artifacts["uri"], artifacts)
+        print(json.dumps(saved, indent=2))
         return
     workspace = args.workspace.resolve()
     if args.command == "prepare":

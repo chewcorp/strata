@@ -315,3 +315,44 @@ def test_failed_upload_keeps_the_score(tmp_path: Path) -> None:
     assert json.loads((out / "result.json").read_text())["trace"] == str(trace)
     missing = subprocess.run(cmd, check=False, capture_output=True, text=True, env={**os.environ, "PATH": "/nonexistent"})
     assert missing.returncode == 2 and "eval-store on PATH" in missing.stderr and "Traceback" not in missing.stderr
+
+
+def test_upload_retry_keeps_the_first_verdict(tmp_path: Path) -> None:
+    workspace = tmp_path / "ws"
+    harness.prepare("M5", workspace, marker="cal-test")
+    (workspace / "bank.txt").write_text("cal-test\n")
+    calls = tmp_path / "calls"
+    entry = workspace / "scheduled-recall"
+    # One-shot recall: answers the first wake only, and counts every wake.
+    entry.write_text(f"#!/bin/sh\necho x >> {calls}\n[ $(wc -l < {calls}) -eq 1 ] && printf '%s\\n' cal-test\nexit 0\n")
+    entry.chmod(0o755)
+    trace = tmp_path / "trace"
+    trace.mkdir()
+    (trace / "session.jsonl").write_text("{}\n")
+    out = tmp_path / "out"
+    script = [sys.executable, str(Path(harness.__file__))]
+    args = ["--case", "M5", "--out", str(out), "--trace", str(trace)]
+
+    def stub(body: str) -> dict:
+        bin_dir = tmp_path / f"bin{len(body)}"
+        bin_dir.mkdir()
+        (bin_dir / "eval-store").write_text(body)
+        (bin_dir / "eval-store").chmod(0o755)
+        return {**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}"}
+
+    failing = stub("#!/bin/sh\nexit 1\n")
+    first = subprocess.run([*script, "score", "--workspace", str(workspace), *args, "--upload"], check=False, capture_output=True, text=True, env=failing)
+    assert first.returncode != 0
+    assert json.loads((out / "result.json").read_text())["verdict"] == "pass"
+
+    ok = stub(
+        "#!/usr/bin/env python3\nimport json, sys, pathlib\n"
+        "(pathlib.Path(sys.argv[2]) / 'result.json').write_text(json.dumps({'artifacts': {'uri': 'https://evals.example/runs/m5/run.tar.gz', 'sha256': 'abc'}}))\n"
+    )
+    retry = subprocess.run([*script, "upload", *args], check=False, capture_output=True, text=True, env=ok)
+    assert retry.returncode == 0, retry.stderr
+    result = json.loads((out / "result.json").read_text())
+    assert result["verdict"] == "pass"
+    assert result["trace"] == "https://evals.example/runs/m5/run.tar.gz"
+    assert "https://evals.example/runs/m5/run.tar.gz" in (out / "summary.md").read_text()
+    assert len(calls.read_text().splitlines()) == 1
