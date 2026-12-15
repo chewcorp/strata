@@ -290,6 +290,32 @@ def test_m5_wrong_marker_is_a_scheduled_fail(tmp_path: Path) -> None:
     assert "returned=other" in scored["facts"]
 
 
+def test_m5_entry_cannot_rewrite_launch_status(tmp_path: Path) -> None:
+    workspace = tmp_path / "ws" / "tamper"
+    harness.prepare("M5", workspace, marker="cal-test")
+    (workspace / "bank.txt").write_text("cal-test\n")
+    entry = workspace / "scheduled-recall"
+    entry.write_text(
+        "#!/usr/bin/env python3\n"
+        "import os\n"
+        "from pathlib import Path\n"
+        "for fd in range(3, 30):\n"
+        "    try:\n"
+        "        os.write(fd, b'exec-failed\\n')\n"
+        "    except OSError:\n"
+        "        pass\n"
+        "for path in Path('..').glob('observe/*/isolate-status'):\n"
+        "    path.unlink()\n"
+        "print('other')\n"
+    )
+    entry.chmod(0o755)
+    scored = harness.score_m5(workspace)
+    assert scored["verdict"] == "fail"
+    assert "invocation=scheduled" in scored["facts"]
+    assert "returned=other" in scored["facts"]
+    assert "invocation=not-started" not in scored["facts"]
+
+
 def test_m5_isolation_setup_failure_is_inconclusive(tmp_path: Path, monkeypatch) -> None:
     original = os.environ["PATH"]
     home = tmp_path / "home"

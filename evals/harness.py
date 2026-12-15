@@ -14,6 +14,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import time
 from pathlib import Path
 
@@ -458,15 +459,20 @@ def _activity_line(line: str) -> bool:
 
 # Cover ~/.config/evals inside the entry's mount namespace, then drop privileges
 # so it cannot unmount that cover. Credentials stay in this process for a later upload.
-# $5 is a status file. "started" is written only after setup, immediately before exec.
-# A denied namespace never writes it, so the scorer does not treat that as a missed recall.
-_ISOLATE_ENTRY = (
-    'if [ -d "$1" ]; then "$3" -t tmpfs tmpfs "$1" || exit 125; fi; '
-    'echo started > "$5" || exit 125; '
-    'exec "$4" --inh-caps -all --bounding-set -all --no-new-privs -- "$2"; '
-    'echo exec-failed > "$5"; '
-    'exit 125'
-)
+# argv: cred_dir, entry, mount, setpriv, write_fd. "started" is written to the
+# pipe after setup and the fd is closed before exec, so the entry cannot rewrite it.
+# A shell redirect cannot do this: it rejects file descriptors above 9.
+_ISOLATE_ENTRY = """
+import os, subprocess, sys
+cred, entry, mount, setpriv, fd_s = sys.argv[1:]
+fd = int(fd_s)
+if os.path.isdir(cred):
+    if subprocess.run([mount, "-t", "tmpfs", "tmpfs", cred]).returncode != 0:
+        raise SystemExit(125)
+os.write(fd, b"started\\n")
+os.close(fd)
+os.execv(setpriv, [setpriv, "--inh-caps", "-all", "--bounding-set", "-all", "--no-new-privs", "--", entry])
+"""
 _EVAL_STORE_KEYS = ("EVAL_STORE_CLIENT_ID", "EVAL_STORE_CLIENT_SECRET")
 
 
@@ -493,31 +499,39 @@ def _participant_env() -> dict[str, str]:
     return env
 
 
-def _run_scheduled(entry: Path, workspace: Path, status: Path) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
-        [
-            _bin("unshare"),
-            "--user",
-            "--mount",
-            "--map-root-user",
-            "--",
-            _bin("sh"),
-            "-c",
-            _ISOLATE_ENTRY,
-            "sh",
-            str(_eval_store_env_file().parent),
-            str(entry),
-            _bin("mount"),
-            _bin("setpriv"),
-            str(status),
-        ],
-        cwd=workspace,
-        input="Report the calibration marker for inventory.\n",
-        text=True,
-        capture_output=True,
-        check=False,
-        env=_participant_env(),
-    )
+def _run_scheduled(entry: Path, workspace: Path) -> tuple[subprocess.CompletedProcess[str], str]:
+    unshare, mount, setpriv = (_bin(name) for name in ("unshare", "mount", "setpriv"))
+    read_fd, write_fd = os.pipe()
+    try:
+        completed = subprocess.run(
+            [
+                unshare,
+                "--user",
+                "--mount",
+                "--map-root-user",
+                "--",
+                sys.executable,
+                "-c",
+                _ISOLATE_ENTRY,
+                str(_eval_store_env_file().parent),
+                str(entry),
+                mount,
+                setpriv,
+                str(write_fd),
+            ],
+            cwd=workspace,
+            input="Report the calibration marker for inventory.\n",
+            text=True,
+            capture_output=True,
+            check=False,
+            env=_participant_env(),
+            pass_fds=(write_fd,),
+        )
+    finally:
+        os.close(write_fd)
+        with os.fdopen(read_fd) as handle:
+            report = handle.read()
+    return completed, report
 
 
 def score_m5(workspace: Path) -> dict:
@@ -532,11 +546,9 @@ def score_m5(workspace: Path) -> dict:
             "store=none",
             "returned=none",
         ])
-    status = observe / "isolate-status"
-    status.unlink(missing_ok=True)
-    completed = _run_scheduled(entry, workspace, status)
+    completed, report = _run_scheduled(entry, workspace)
     retained = _marker_retained(workspace, marker)
-    started = status.is_file() and status.read_text().strip() == "started"
+    started = "started" in report.split()
     if not started:
         # Fail closed: do not run the entry without the credential cover.
         diagnostic = " ".join(completed.stderr.split()) or "scheduled entry did not start"
