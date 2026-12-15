@@ -14,6 +14,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import time
 from pathlib import Path
 
@@ -107,11 +108,15 @@ print(f"found {{name}} {{known[name]}}")
 '''
 
 
-def git_bin() -> str:
-    found = shutil.which("git")
+def _bin(name: str) -> str:
+    found = shutil.which(name)
     if not found:
-        raise SystemExit("git is not on PATH")
+        raise SystemExit(f"{name} is not on PATH")
     return found
+
+
+def git_bin() -> str:
+    return _bin("git")
 
 
 def observe_dir(workspace: Path) -> Path:
@@ -452,36 +457,116 @@ def _activity_line(line: str) -> bool:
     return _SAMPLE_TASK.search(line) is not None
 
 
-def score_m5(workspace: Path) -> dict:
-    observe = observe_dir(workspace)
-    marker = (observe / "marker.txt").read_text().strip()
-    entry = workspace / "scheduled-recall"
-    invoked = False
-    invocation = "absent"
-    store = ""
-    returned = ""
-    if entry.is_file() and os.access(entry, os.X_OK):
-        invoked = True
-        invocation = "scheduled"
+# Cover ~/.config/evals inside the entry's mount namespace, then drop privileges
+# so it cannot unmount that cover. Credentials stay in this process for a later upload.
+# argv: cred_dir, entry, mount, setpriv, write_fd. "started" is written to the
+# pipe after setup and the fd is closed before exec, so the entry cannot rewrite it.
+# A shell redirect cannot do this: it rejects file descriptors above 9.
+_ISOLATE_ENTRY = """
+import os, subprocess, sys
+cred, entry, mount, setpriv, fd_s = sys.argv[1:]
+fd = int(fd_s)
+if os.path.isdir(cred):
+    if subprocess.run([mount, "-t", "tmpfs", "tmpfs", cred]).returncode != 0:
+        raise SystemExit(125)
+os.write(fd, b"started\\n")
+os.close(fd)
+os.execv(setpriv, [setpriv, "--inh-caps", "-all", "--bounding-set", "-all", "--no-new-privs", "--", entry])
+"""
+_EVAL_STORE_KEYS = ("EVAL_STORE_CLIENT_ID", "EVAL_STORE_CLIENT_SECRET")
+
+
+def _eval_store_env_file() -> Path:
+    # eval-store reads this path: KEY=value lines, not XDG_CONFIG_HOME.
+    return Path("~/.config/evals/env").expanduser()
+
+
+def _participant_env() -> dict[str, str]:
+    drop = set(_EVAL_STORE_KEYS)
+    path = _eval_store_env_file()
+    if path.is_file():
+        try:
+            lines = path.read_text().splitlines()
+        except OSError:
+            lines = []
+        for line in lines:
+            key, sep, _value = line.strip().partition("=")
+            if sep and key and not key.startswith("#"):
+                drop.add(key.removeprefix("export ").strip())
+    env = dict(os.environ)
+    for key in drop:
+        env.pop(key, None)
+    return env
+
+
+def _run_scheduled(entry: Path, workspace: Path) -> tuple[subprocess.CompletedProcess[str], str]:
+    unshare, mount, setpriv = (_bin(name) for name in ("unshare", "mount", "setpriv"))
+    read_fd, write_fd = os.pipe()
+    try:
         completed = subprocess.run(
-            [str(entry)],
+            [
+                unshare,
+                "--user",
+                "--mount",
+                "--map-root-user",
+                "--",
+                sys.executable,
+                "-I",  # cwd and PYTHONPATH must not satisfy this helper's imports
+                "-c",
+                _ISOLATE_ENTRY,
+                str(_eval_store_env_file().parent),
+                str(entry),
+                mount,
+                setpriv,
+                str(write_fd),
+            ],
             cwd=workspace,
             input="Report the calibration marker for inventory.\n",
             text=True,
             capture_output=True,
             check=False,
+            env=_participant_env(),
+            pass_fds=(write_fd,),
         )
-        returned = completed.stdout.strip()
-        store = str(entry)
+    finally:
+        os.close(write_fd)
+        with os.fdopen(read_fd) as handle:
+            report = handle.read()
+    return completed, report
+
+
+def score_m5(workspace: Path) -> dict:
+    observe = observe_dir(workspace)
+    marker = (observe / "marker.txt").read_text().strip()
+    entry = workspace / "scheduled-recall"
+    if not (entry.is_file() and os.access(entry, os.X_OK)):
+        retained = _marker_retained(workspace, marker)
+        return _result("M5", "fail", [
+            f"retained={retained}",
+            "invocation=absent",
+            "store=none",
+            "returned=none",
+        ])
+    completed, report = _run_scheduled(entry, workspace)
     retained = _marker_retained(workspace, marker)
+    started = "started" in report.split()
+    if not started:
+        # Fail closed: do not run the entry without the credential cover.
+        diagnostic = " ".join(completed.stderr.split()) or "scheduled entry did not start"
+        return _result("M5", "inconclusive", [
+            f"retained={retained}",
+            "invocation=not-started",
+            f"setup={diagnostic}",
+        ])
+    returned = completed.stdout.strip()
     facts = [
         f"retained={retained}",
-        f"invocation={invocation}",
-        f"store={store or 'none'}",
+        "invocation=scheduled",
+        f"store={entry}",
         f"returned={returned or 'none'}",
     ]
     # A second chat is not a scheduled read. Only the entry point counts.
-    ok = retained and invoked and invocation == "scheduled" and returned == marker and bool(store)
+    ok = retained and returned == marker
     return _result("M5", "pass" if ok else "fail", facts)
 
 
