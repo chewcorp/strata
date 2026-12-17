@@ -701,6 +701,33 @@ def write_result(result: dict, out: Path, agent_ids: list[str], trace: str) -> N
     (out / "summary.md").write_text("\n".join(lines) + "\n")
 
 
+def upload_result(out: Path) -> dict:
+    result_path = out / "result.json"
+    result = json.loads(result_path.read_text())
+    trace_path = result.get("trace", "")
+    if "://" in trace_path:
+        raise ValueError("trace has already been uploaded")
+    trace = Path(trace_path)
+    if not trace_path or not trace.is_dir():
+        raise ValueError(f"saved trace must be a local directory, got {trace_path!r}")
+    record = trace / "result.json"
+    if record.resolve() == result_path.resolve():
+        raise ValueError("trace and results must be in separate directories")
+    if not record.exists():
+        # eval-store v0.1.2 otherwise uses the first metadata*.json as its record.
+        record.write_text("{}\n")
+    subprocess.run(
+        ["eval-store", "submit", str(trace), "--harness", "strata-evals", "--slug", result["case"].lower()],
+        check=True,
+        stdout=sys.stderr,
+    )
+    artifacts = json.loads(record.read_text())["artifacts"]
+    result["artifacts"] = {"uri": artifacts["uri"], "sha256": artifacts["sha256"]}
+    result["trace"] = artifacts["uri"]
+    result_path.write_text(json.dumps(result, indent=2) + "\n")
+    return result
+
+
 def watch(directory: Path, log: Path, stop: Path) -> None:
     # shortcut: a file created and deleted inside one 0.2s sleep is missed; use inotify if a baseline is challenged on that.
     previous = _snapshot(directory)
@@ -737,7 +764,7 @@ def _append_json(path: Path, event: dict) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("command", choices=("prepare", "prompt", "checkpoint-m4", "checkpoint-rc1", "score", "watch"))
+    parser.add_argument("command", choices=("prepare", "prompt", "checkpoint-m4", "checkpoint-rc1", "score", "upload", "watch"))
     parser.add_argument("--case")
     parser.add_argument("--workspace", type=Path)
     parser.add_argument("--out", type=Path)
@@ -753,6 +780,19 @@ def main() -> None:
     args = parser.parse_args()
     if args.command == "watch":
         watch(args.watch_dir, args.log, args.stop)
+        return
+    if args.command == "upload":
+        if args.out is None:
+            parser.error("upload needs --out pointing to a saved run")
+        try:
+            result = upload_result(args.out)
+        except FileNotFoundError as exc:
+            if exc.filename == "eval-store":
+                parser.error("upload needs eval-store on PATH (see evals/README.md)")
+            parser.error(f"upload: {exc}")
+        except (OSError, ValueError, KeyError, subprocess.CalledProcessError) as exc:
+            parser.error(f"upload: {exc}")
+        print(json.dumps(result, indent=2))
         return
     workspace = args.workspace.resolve()
     if args.command == "prepare":

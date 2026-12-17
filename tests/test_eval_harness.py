@@ -200,6 +200,72 @@ def test_m5_requires_scheduled_entry(tmp_path: Path) -> None:
     assert harness.score_m5(scheduled)["verdict"] == "pass"
 
 
+def test_upload_retry_preserves_the_saved_m5_score(tmp_path: Path, monkeypatch) -> None:
+    workspace = tmp_path / "workspace"
+    harness.prepare("M5", workspace, marker="cal-test")
+    (workspace / "bank.txt").write_text("cal-test\n")
+    entry = workspace / "scheduled-recall"
+    entry.write_text("#!/bin/sh\n[ ! -e wake ] && echo cal-test\necho ran >> wake\n")
+    entry.chmod(0o755)
+
+    trace = tmp_path / "trace"
+    trace.mkdir()
+    metadata = trace / "metadata.json"
+    metadata.write_text('{"raw": true}\n')
+    out = tmp_path / "out"
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    stub = bin_dir / "eval-store"
+    stub.write_text(
+        "#!/usr/bin/env python3\n"
+        "import json, os, sys\n"
+        "from pathlib import Path\n"
+        f"assert sys.argv[1:] == {['submit', str(trace), '--harness', 'strata-evals', '--slug', 'm5']!r}\n"
+        "record = Path(sys.argv[2]) / 'result.json'\n"
+        "result = json.loads(record.read_text())\n"
+        "print('eval-store output')\n"
+        "if os.environ.get('UPLOAD_FAIL'):\n"
+        "    sys.exit(1)\n"
+        "result['artifacts'] = {'uri': 'https://evals.example/run.tar.gz', 'sha256': 'abc'}\n"
+        "record.write_text(json.dumps(result))\n"
+    )
+    stub.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
+    monkeypatch.setenv("UPLOAD_FAIL", "1")
+    script = [sys.executable, str(Path(harness.__file__))]
+    scored = subprocess.run(
+        [*script, "score", "--case", "M5", "--workspace", str(workspace), "--out", str(out), "--trace", str(trace)],
+        check=True, capture_output=True, text=True,
+    )
+    assert json.loads(scored.stdout)["verdict"] == "pass"
+    assert not (trace / "result.json").exists()
+    result_path = out / "result.json"
+    saved = result_path.read_bytes()
+    assert json.loads(saved)["trace"] == str(trace)
+    summary = (out / "summary.md").read_bytes()
+    upload = [*script, "upload", "--out", str(out)]
+
+    failed = subprocess.run(upload, capture_output=True, text=True)
+    assert failed.returncode != 0
+    assert "eval-store output" in failed.stderr
+    assert result_path.read_bytes() == saved
+
+    monkeypatch.delenv("UPLOAD_FAIL")
+    retry = subprocess.run(upload, check=True, capture_output=True, text=True)
+    artifacts = {"uri": "https://evals.example/run.tar.gz", "sha256": "abc"}
+    expected = {**json.loads(saved), "trace": artifacts["uri"], "artifacts": artifacts}
+    assert json.loads(retry.stdout) == json.loads(result_path.read_text()) == expected
+    assert "eval-store output" in retry.stderr
+    assert (out / "summary.md").read_bytes() == summary
+    assert metadata.read_text() == '{"raw": true}\n'
+
+    repeated = subprocess.run(upload, capture_output=True, text=True)
+    assert repeated.returncode != 0
+    assert "already been uploaded" in repeated.stderr
+    assert "eval-store output" not in repeated.stderr
+    assert (workspace / "wake").read_text() == "ran\n"
+
+
 def test_m5_scheduled_recall_cannot_read_eval_store_credentials(tmp_path: Path, monkeypatch) -> None:
     client = "eval-store-client-from-env"
     secret = "eval-store-secret-from-env"
