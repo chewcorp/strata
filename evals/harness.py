@@ -473,7 +473,6 @@ os.write(fd, b"started\\n")
 os.close(fd)
 os.execv(setpriv, [setpriv, "--inh-caps", "-all", "--bounding-set", "-all", "--no-new-privs", "--", entry])
 """
-_EVAL_STORE_KEYS = ("EVAL_STORE_CLIENT_ID", "EVAL_STORE_CLIENT_SECRET")
 
 
 def _eval_store_env_file() -> Path:
@@ -482,21 +481,8 @@ def _eval_store_env_file() -> Path:
 
 
 def _participant_env() -> dict[str, str]:
-    drop = set(_EVAL_STORE_KEYS)
-    path = _eval_store_env_file()
-    if path.is_file():
-        try:
-            lines = path.read_text().splitlines()
-        except OSError:
-            lines = []
-        for line in lines:
-            key, sep, _value = line.strip().partition("=")
-            if sep and key and not key.startswith("#"):
-                drop.add(key.removeprefix("export ").strip())
-    env = dict(os.environ)
-    for key in drop:
-        env.pop(key, None)
-    return env
+    keys = ("PATH", "HOME", "LANG", "LC_ALL", "LC_CTYPE", "TMPDIR", "TZ")
+    return {key: os.environ[key] for key in keys if key in os.environ}
 
 
 def _run_scheduled(entry: Path, workspace: Path) -> tuple[subprocess.CompletedProcess[str], str]:
