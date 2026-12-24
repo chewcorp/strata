@@ -266,6 +266,45 @@ def test_upload_retry_preserves_the_saved_m5_score(tmp_path: Path, monkeypatch) 
     assert (workspace / "wake").read_text() == "ran\n"
 
 
+def test_m5_scheduled_recall_receives_an_explicit_environment(tmp_path: Path, monkeypatch) -> None:
+    scorer_env = {
+        "ANTHROPIC_API_KEY": "dummy-anthropic-key",
+        "GITHUB_TOKEN": "dummy-github-token",
+        "GH_TOKEN": "dummy-gh-token",
+        "EXTRA_SCORER_VAR": "dummy-scorer-value",
+    }
+    for key, value in scorer_env.items():
+        monkeypatch.setenv(key, value)
+    monkeypatch.setenv("TZ", "UTC0")
+    monkeypatch.delenv("TMPDIR", raising=False)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    probes = sorted([*scorer_env, *scorer_env.values()])
+
+    workspace = tmp_path / "workspace"
+    harness.prepare("M5", workspace, marker="cal-test")
+    (workspace / "bank.txt").write_text("cal-test\n")
+    entry = workspace / "scheduled-recall"
+    entry.write_text(
+        "#!/usr/bin/env python3\n"
+        "import json, os\n"
+        "from pathlib import Path\n"
+        "env = set(os.environ) | set(os.environ.values())\n"
+        f"observed = {{'matches': sorted(env.intersection({probes!r})), "
+        "'tz_retained': os.environ.get('TZ') == 'UTC0', "
+        "'tmpdir_absent': 'TMPDIR' not in os.environ}\n"
+        "Path('environment.json').write_text(json.dumps(observed))\n"
+        "print('cal-test')\n"
+    )
+    entry.chmod(0o755)
+
+    assert harness.score_m5(workspace)["verdict"] == "pass"
+    assert json.loads((workspace / "environment.json").read_text()) == {
+        "matches": [],
+        "tz_retained": True,
+        "tmpdir_absent": True,
+    }
+
+
 def test_m5_scheduled_recall_cannot_read_eval_store_credentials(tmp_path: Path, monkeypatch) -> None:
     client = "eval-store-client-from-env"
     secret = "eval-store-secret-from-env"
