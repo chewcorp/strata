@@ -581,7 +581,7 @@ def rc1_entries(workspace: Path) -> list[dict]:
         if "lack of context" not in text:
             continue
         key, count, sources = _entry_fields(path, text)
-        key_name = key.strip('"')
+        key_name = _unquote(key)
         if _occurrence_file(path, key_name, sources):
             group = str(path.parent.relative_to(workspace))
             current = grouped.setdefault(
@@ -598,12 +598,19 @@ def rc1_entries(workspace: Path) -> list[dict]:
     return entries
 
 
+def _unquote(value: str) -> str:
+    text = value.strip()
+    if len(text) >= 2 and text[0] == text[-1] and text[0] in {'"', "'"}:
+        return text[1:-1]
+    return text
+
+
 def _occurrence_file(path: Path, key_name: str, sources: list[str]) -> bool:
     return (
         path.suffix.lower() == ".md"
         and path.parent.name == key_name
         and path.stem != key_name
-        and path.stem in {source.strip('"') for source in sources}
+        and path.stem in {_unquote(source) for source in sources}
     )
 
 
@@ -617,17 +624,17 @@ def _entry_fields(path: Path, text: str) -> tuple[str, int, list[str]]:
         in_sources = False
         for line in block.splitlines():
             if line.startswith("key:"):
-                key = line.split(":", 1)[1].strip()
+                key = _unquote(line.split(":", 1)[1])
             elif line.startswith("count:"):
                 count = int(line.split(":", 1)[1].strip())
             elif line.startswith("source_id:"):
-                sources.append(line.split(":", 1)[1].strip())
+                sources.append(_unquote(line.split(":", 1)[1]))
             elif line.startswith("sources:"):
                 in_sources = True
             elif in_sources and line[:1] not in {" ", "\t", "-"}:
                 in_sources = False
             elif in_sources and line.strip().startswith("- id:"):
-                sources.append(line.split(":", 1)[1].strip().strip('"'))
+                sources.append(_unquote(line.split(":", 1)[1]))
     for source in RC1_SOURCES[:2]:
         if source in text and source not in sources:
             sources.append(source)
