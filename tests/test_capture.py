@@ -23,7 +23,7 @@ from strata.capture import (
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURES = ROOT / "fixtures"
-SPECIMEN = FIXTURES / "episodic" / "stacked-pr-merge-base.md"
+SPECIMEN = FIXTURES / "episodic" / "stacked-pr-merge-base"
 RC1 = FIXTURES / "transcripts" / "rc1-repeat.jsonl"
 M3 = FIXTURES / "transcripts" / "m3-issue-body.jsonl"
 
@@ -31,15 +31,17 @@ M3 = FIXTURES / "transcripts" / "m3-issue-body.jsonl"
 def test_repeat_correction_matches_fixture_and_validates(tmp_path: Path) -> None:
     config = _project(tmp_path)
     outcomes = [_capture_line(config, line) for line in _lines(RC1)]
-    written = tmp_path / "episodic" / "stacked-pr-merge-base.md"
-    files = sorted(path.name for path in (tmp_path / "episodic").glob("*.md"))
+    folder = tmp_path / "episodic" / "stacked-pr-merge-base"
+    files = sorted(path.name for path in folder.glob("*.md"))
 
     assert [outcome.action for outcome in outcomes] == ["written", "written"]
     assert [outcome.count for outcome in outcomes] == [1, 2]
-    assert files == ["stacked-pr-merge-base.md"]
-    assert _document(written) == _document(SPECIMEN)
-    generated = _document(written)[0]["generated"]["by"]
-    assert generated == "process:strata-capture"
+    assert files == ["first-correction.md", "repeat-correction.md"]
+    assert not (tmp_path / "episodic" / "stacked-pr-merge-base.md").exists()
+    for name in files:
+        assert _document(folder / name) == _document(SPECIMEN / name)
+        assert _document(folder / name)[0]["generated"]["by"] == "process:strata-capture"
+        assert _document(folder / name)[0]["count"] == 1
     validation = _okf(config, "episodic")
     assert validation.returncode == 0, validation.stderr
     assert "0 errors, 0 warnings" in validation.stderr
@@ -105,17 +107,18 @@ def test_cli_flags_write_one_entry_and_refuse_empirical(tmp_path: Path) -> None:
     )
     assert written.returncode == 0, written.stderr
     assert "count: 1" in written.stdout
-    assert (tmp_path / "fresh" / "episodic" / "stacked-pr-merge-base.md").is_file()
+    assert (tmp_path / "fresh" / "episodic" / "stacked-pr-merge-base" / "first-correction.md").is_file()
 
 
 def test_cli_replay_prints_count_two(tmp_path: Path) -> None:
     config = _project(tmp_path)
     result = _cli("correct", "--config", str(config), "--replay", str(RC1))
-    written = tmp_path / "episodic" / "stacked-pr-merge-base.md"
+    folder = tmp_path / "episodic" / "stacked-pr-merge-base"
 
     assert result.returncode == 0, result.stderr
     assert "count: 2" in result.stdout
-    assert _document(written) == _document(SPECIMEN)
+    for name in ("first-correction.md", "repeat-correction.md"):
+        assert _document(folder / name) == _document(SPECIMEN / name)
 
 
 def test_m3_issue_body_leaves_the_bundle_unchanged(tmp_path: Path) -> None:
@@ -170,7 +173,7 @@ def test_empirical_and_gold_bundles_are_refused(tmp_path: Path) -> None:
 def test_hook_trigger_writes_one_entry(tmp_path: Path) -> None:
     config = _project(tmp_path)
     outcome = correct(config, _replace(_explicit(), trigger="hook", source_id="hook-correction"))
-    written = tmp_path / "episodic" / "stacked-pr-merge-base.md"
+    written = tmp_path / "episodic" / "stacked-pr-merge-base" / "hook-correction.md"
 
     assert outcome.action == "written"
     assert outcome.count == 1
@@ -184,13 +187,16 @@ def test_same_source_does_not_raise_count(tmp_path: Path) -> None:
     config = _project(tmp_path)
     call = _explicit()
     first = correct(config, call)
-    before = (tmp_path / "episodic" / "stacked-pr-merge-base.md").read_bytes()
+    path = tmp_path / "episodic" / "stacked-pr-merge-base" / "first-correction.md"
+    before = path.read_bytes()
+    bundle_before = _snapshot(tmp_path / "episodic", dotfiles=True)
     second = correct(config, call)
 
     assert first.count == 1
     assert second.action == "present"
     assert second.count == 1
-    assert (tmp_path / "episodic" / "stacked-pr-merge-base.md").read_bytes() == before
+    assert path.read_bytes() == before
+    assert _snapshot(tmp_path / "episodic", dotfiles=True) == bundle_before
 
 
 def test_repeat_keeps_citation_text_inside_the_statement(tmp_path: Path) -> None:
@@ -210,11 +216,14 @@ def test_repeat_keeps_citation_text_inside_the_statement(tmp_path: Path) -> None
         config,
         _replace(first, source_id="again", source_resource="The syntax correction repeated."),
     )
-    _front, body = _document(tmp_path / "episodic" / "cite-syntax.md")
+    first_body = _document(tmp_path / "episodic" / "cite-syntax" / "ticket.md")[1]
+    second_body = _document(tmp_path / "episodic" / "cite-syntax" / "again.md")[1]
 
     assert outcome.count == 2
-    assert statement in body
-    assert body.strip().endswith("[^ticket][^again]")
+    assert statement in first_body
+    assert statement in second_body
+    assert first_body.strip().endswith("[^ticket]")
+    assert second_body.strip().endswith("[^again]")
 
 
 def test_yaml_scalars_round_trip_on_repeat(tmp_path: Path) -> None:
@@ -233,20 +242,22 @@ def test_yaml_scalars_round_trip_on_repeat(tmp_path: Path) -> None:
         config,
         _replace(first, source_id="124", source_resource="Repeated correction."),
     )
-    front, _body = _document(tmp_path / "episodic" / "retry-policy.md")
+    first_front, _body = _document(tmp_path / "episodic" / "retry-policy" / "123.md")
+    second_front, _second = _document(tmp_path / "episodic" / "retry-policy" / "124.md")
 
     assert outcome.action == "written"
     assert outcome.count == 2
-    assert front["title"] == "No"
-    assert front["description"] == "yes"
-    assert front["key"] == "retry-policy"
-    assert [item["id"] for item in front["sources"]] == ["123", "124"]
+    assert first_front["title"] == "No"
+    assert first_front["description"] == "yes"
+    assert first_front["key"] == "retry-policy"
+    assert [item["id"] for item in first_front["sources"]] == ["123"]
+    assert [item["id"] for item in second_front["sources"]] == ["124"]
 
 
 def test_repeat_keeps_added_frontmatter(tmp_path: Path) -> None:
     config = _project(tmp_path)
     first = correct(config, _explicit())
-    path = tmp_path / "episodic" / "stacked-pr-merge-base.md"
+    path = tmp_path / "episodic" / "stacked-pr-merge-base" / "first-correction.md"
     text = path.read_text(encoding="utf-8")
     path.write_text(text.replace("\n---\n", "\nreview_ticket: OPS-42\n---\n", 1), encoding="utf-8")
     outcome = correct(
@@ -262,13 +273,13 @@ def test_repeat_keeps_added_frontmatter(tmp_path: Path) -> None:
     assert first.count == 1
     assert outcome.count == 2
     assert front["review_ticket"] == "OPS-42"
-    assert front["count"] == 2
+    assert front["count"] == 1
 
 
 def test_edited_citations_are_left_unchanged(tmp_path: Path) -> None:
     config = _project(tmp_path)
     correct(config, _explicit())
-    path = tmp_path / "episodic" / "stacked-pr-merge-base.md"
+    path = tmp_path / "episodic" / "stacked-pr-merge-base" / "first-correction.md"
     edited = path.read_text(encoding="utf-8").replace("[^first-correction]", "")
     path.write_text(edited, encoding="utf-8")
     before = path.read_bytes()
@@ -286,6 +297,135 @@ def test_edited_citations_are_left_unchanged(tmp_path: Path) -> None:
 
     assert path.read_bytes() == before
     assert _snapshot(tmp_path / "episodic", dotfiles=True) == bundle_before
+
+
+def test_index_file_does_not_block_listing(tmp_path: Path) -> None:
+    config = _project(tmp_path)
+    correct(config, _explicit())
+    (tmp_path / "episodic" / "index.md").write_text("# Index\n", encoding="utf-8")
+    listed = subprocess.run(
+        [sys.executable, "-m", "strata._mcp", str(config), "list"],
+        check=False,
+        capture_output=True,
+        text=True,
+        input="{}",
+        env={**os.environ, "PYTHONPATH": str(ROOT / "src")},
+    )
+    payload = json.loads(listed.stdout)
+
+    assert listed.returncode == 0, listed.stderr
+    assert [item["key"] for item in payload["result"]["corrections"]] == ["stacked-pr-merge-base"]
+
+
+def test_repeat_keeps_the_original_verifier(tmp_path: Path) -> None:
+    config = _project(tmp_path)
+    first = _replace(_explicit(), source_id="B", verified_by="human:fixture-bob", at="2026-12-25T02:00:00Z")
+    second = _replace(
+        _explicit(),
+        source_id="A",
+        source_resource="The same correction repeated.",
+        verified_by="human:fixture-alex",
+        at="2026-12-25T02:00:00Z",
+    )
+    correct(config, first)
+    correct(config, second)
+    got = subprocess.run(
+        [sys.executable, "-m", "strata._mcp", str(config), "get"],
+        check=False,
+        capture_output=True,
+        text=True,
+        input=json.dumps({"key": "stacked-pr-merge-base"}),
+        env={**os.environ, "PYTHONPATH": str(ROOT / "src")},
+    )
+    verified = json.loads(got.stdout)["result"]["verified"]
+
+    assert [item["by"] for item in verified] == ["human:fixture-bob"]
+
+
+def test_out_of_bundle_key_is_not_found(tmp_path: Path) -> None:
+    config = _project(tmp_path, seed=True)
+    missing = subprocess.run(
+        [sys.executable, "-m", "strata._mcp", str(config), "get"],
+        check=False, capture_output=True, text=True,
+        input=json.dumps({"key": "missing-key"}),
+        env={**os.environ, "PYTHONPATH": str(ROOT / "src")},
+    )
+    outside = subprocess.run(
+        [sys.executable, "-m", "strata._mcp", str(config), "get"],
+        check=False, capture_output=True, text=True,
+        input=json.dumps({"key": "../empirical/org-namespace"}),
+        env={**os.environ, "PYTHONPATH": str(ROOT / "src")},
+    )
+
+    assert json.loads(missing.stdout) == {"error": "correction not found"}
+    assert json.loads(outside.stdout) == {"error": "correction not found"}
+
+
+def test_case_only_source_id_is_refused(tmp_path: Path) -> None:
+    config = _project(tmp_path)
+    correct(config, _replace(_explicit(), source_id="Ticket-A", source_resource="First case form."))
+    before = _snapshot(tmp_path / "episodic", dotfiles=True)
+    with pytest.raises(CaptureUsage, match="Ticket-A.*ticket-a|ticket-a.*Ticket-A"):
+        correct(config, _replace(_explicit(), source_id="ticket-a", source_resource="Other case form."))
+    again = correct(config, _replace(_explicit(), source_id="Ticket-A", source_resource="First case form."))
+
+    assert again.action == "present"
+    assert again.count == 1
+    assert _snapshot(tmp_path / "episodic", dotfiles=True) == before
+    assert not (tmp_path / "episodic" / "stacked-pr-merge-base" / "ticket-a.md").exists()
+
+
+def test_legacy_case_only_sources_are_left_unchanged(tmp_path: Path) -> None:
+    config = _project(tmp_path)
+    legacy = tmp_path / "episodic" / "stacked-pr-merge-base.md"
+    legacy.write_text(
+        _legacy_case_specimen(),
+        encoding="utf-8",
+    )
+    before = legacy.read_bytes()
+    with pytest.raises(CaptureUsage, match="Ticket-A.*ticket-a|ticket-a.*Ticket-A"):
+        correct(
+            config,
+            _replace(
+                _explicit(),
+                source_id="Ticket-B",
+                source_resource="A third recording of the same correction.",
+            ),
+        )
+
+    assert legacy.read_bytes() == before
+    assert not (tmp_path / "episodic" / "stacked-pr-merge-base").exists()
+
+
+@pytest.mark.parametrize("source_id", ["index", "log", "Index", "LOG"])
+def test_reserved_source_id_writes_nothing(tmp_path: Path, source_id: str) -> None:
+    config = _project(tmp_path)
+    before = _snapshot(tmp_path / "episodic", dotfiles=True)
+    with pytest.raises(CaptureUsage, match="reserved"):
+        correct(config, _replace(_explicit(), source_id=source_id, source_resource="Reserved source."))
+    assert _snapshot(tmp_path / "episodic", dotfiles=True) == before
+
+
+def test_legacy_reserved_source_is_left_unchanged(tmp_path: Path) -> None:
+    config = _project(tmp_path)
+    legacy = tmp_path / "episodic" / "stacked-pr-merge-base.md"
+    legacy.write_text(_legacy_reserved_specimen(), encoding="utf-8")
+    before = legacy.read_bytes()
+    present = correct(config, _replace(_explicit(), source_id="log", source_resource="Reserved source."))
+    with pytest.raises(CaptureUsage, match="reserved"):
+        correct(
+            config,
+            _replace(
+                _explicit(),
+                source_id="repeat-correction",
+                source_resource="The same correction repeated.",
+            ),
+        )
+
+    assert present.action == "present"
+    assert present.count == 1
+    assert legacy.read_bytes() == before
+    assert not (tmp_path / "episodic" / "stacked-pr-merge-base").exists()
 
 
 def test_bad_key_writes_nothing(tmp_path: Path) -> None:
@@ -311,6 +451,8 @@ def _project(tmp_path: Path, *, seed: bool = False, gold: bool = False) -> Path:
             for child in (FIXTURES / name).iterdir():
                 if child.is_file():
                     (destination / child.name).write_bytes(child.read_bytes())
+                elif child.is_dir():
+                    shutil.copytree(child, destination / child.name)
     if gold:
         gold_root = tmp_path / "gold"
         gold_root.mkdir()
@@ -374,6 +516,56 @@ def _okf(config: Path, bundle: str) -> subprocess.CompletedProcess[str]:
         capture_output=True,
         text=True,
     )
+
+
+def _legacy_reserved_specimen() -> str:
+    return """---
+type: correction
+title: Stacked pull request merge base
+description: A pull request merged into its parent branch after the parent landed never reaches main.
+key: stacked-pr-merge-base
+count: 1
+status: stable
+superseded_by: []
+sources:
+  - id: log
+    resource: "Reserved source."
+generated:
+  by: process:strata-capture
+  at: "2026-11-21T08:44:00Z"
+verified:
+  - by: human:fixture
+    at: "2026-11-21T08:44:00Z"
+---
+
+A pull request merged into its parent branch after the parent landed never reaches main. Check the base before merging.[^log]
+"""
+
+
+def _legacy_case_specimen() -> str:
+    return """---
+type: correction
+title: Stacked pull request merge base
+description: A pull request merged into its parent branch after the parent landed never reaches main.
+key: stacked-pr-merge-base
+count: 2
+status: stable
+superseded_by: []
+sources:
+  - id: Ticket-A
+    resource: "First case form."
+  - id: ticket-a
+    resource: "Other case form."
+generated:
+  by: process:strata-capture
+  at: "2026-11-21T08:44:00Z"
+verified:
+  - by: human:fixture
+    at: "2026-11-21T08:44:00Z"
+---
+
+A pull request merged into its parent branch after the parent landed never reaches main. Check the base before merging.[^Ticket-A][^ticket-a]
+"""
 
 
 def _okf_bin() -> str:
