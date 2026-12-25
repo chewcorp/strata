@@ -48,8 +48,8 @@ strata curate --config okf-core.toml --out proposal
 It writes `proposal/{key}.md` and never writes to the live bundles. Copy the
 notes into the empirical bundle in a pull request; merging it is the approval.
 If the empirical bundle already has a file with that name, the proposal gets a
-`-correction` suffix. `--out` must be new or empty, and outside both live
-bundles.
+`-correction` suffix. `--out` must be new or empty, and outside the
+episodic, empirical and gold bundles.
 
 Each note copies the reported text, sources and stamps, and adds one source with
 `resource: episodic/{key}`. Keep that source and the copied source ids when you

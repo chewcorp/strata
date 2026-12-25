@@ -109,9 +109,9 @@ def test_names_already_in_use_are_not_reused(tmp_path: Path) -> None:
     assert sorted(ids) == sorted([KEY, "other", f"{KEY}-correction"])
 
 
-@pytest.mark.parametrize("out", ["episodic", "empirical/new", "used"])
+@pytest.mark.parametrize("out", ["episodic", "empirical/new", "gold/new", "used"])
 def test_output_directory_must_be_new_and_outside_live_bundles(tmp_path: Path, out: str) -> None:
-    config = _project(tmp_path, seed=True)
+    config = _project(tmp_path, seed=True, gold=True)
     (tmp_path / "used").mkdir()
     (tmp_path / "used" / f"{KEY}.md").write_text("mine\n", encoding="utf-8")
     before = _snapshot(tmp_path, dotfiles=True)

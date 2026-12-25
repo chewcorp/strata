@@ -130,6 +130,7 @@ class _Layers:
     project: Path
     episodic: Path | None
     empirical: Path | None
+    gold: Path | None
 
 
 def call_from_mapping(data: Mapping[str, Any]) -> CaptureCall:
@@ -222,6 +223,8 @@ def _layers(config_path: str | Path) -> _Layers:
         spec = bundles.get(name)
         matches = isinstance(spec, dict) and spec.get("profile") == name
         roots[name] = _root_under(project, spec.get("bundle_root")) if matches else None
+    gold = bundles.get("gold")
+    roots["gold"] = _root_under(project, gold.get("bundle_root")) if isinstance(gold, dict) else None
     return _Layers(project=project, **roots)
 
 

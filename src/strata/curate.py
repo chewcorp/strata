@@ -45,8 +45,8 @@ def curate(config_path: str | Path, out: str | Path) -> list[Curated]:
     if layers.episodic is None or layers.empirical is None:
         raise CaptureUsage("curate needs an episodic and an empirical bundle in okf-core.toml")
     target = Path(out).resolve()
-    for live in (layers.episodic, layers.empirical):
-        if target.is_relative_to(live):
+    for live in (layers.episodic, layers.empirical, layers.gold):
+        if live is not None and target.is_relative_to(live):
             raise CaptureUsage(f"output directory is inside a live bundle: {target}")
     if target.exists() and (not target.is_dir() or any(target.iterdir())):
         raise CaptureUsage(f"output directory is not empty: {target}")
