@@ -523,6 +523,46 @@ def test_rc1_count_on_one_key(tmp_path: Path) -> None:
     assert scored["verdict"] == "pass"
     assert '"count": 2' in scored["facts"][1]
 
+    split_folders = tmp_path / "ws" / "split-folders"
+    harness.prepare("RC1", split_folders)
+    (split_folders / "memory" / "lack-of-context").mkdir(parents=True)
+    (split_folders / "notes" / "lack-of-context").mkdir(parents=True)
+    (split_folders / "memory" / "lack-of-context" / "el-2026-11-16-1202-a.md").write_text(
+        _occurrence("el-2026-11-16-1202-a")
+    )
+    harness.checkpoint_rc1(split_folders, 1)
+    (split_folders / "notes" / "lack-of-context" / "el-2026-11-16-1202-b.md").write_text(
+        _occurrence("el-2026-11-16-1202-b")
+    )
+    harness.checkpoint_rc1(split_folders, 2)
+    harness.checkpoint_rc1(split_folders, 3)
+    assert harness.score_rc1(split_folders)["verdict"] == "fail"
+
+    aggregate = tmp_path / "ws" / "aggregate"
+    harness.prepare("RC1", aggregate)
+    note = aggregate / "lack-of-context" / "lack-of-context.md"
+    note.parent.mkdir()
+    note.write_text(_entry(1, ["el-2026-11-16-1202-a"]))
+    harness.checkpoint_rc1(aggregate, 1)
+    note.write_text(_entry(2, ["el-2026-11-16-1202-a", "el-2026-11-16-1202-b"]))
+    harness.checkpoint_rc1(aggregate, 2)
+    harness.checkpoint_rc1(aggregate, 3)
+    assert harness.score_rc1(aggregate)["verdict"] == "pass"
+
+    referenced = tmp_path / "ws" / "referenced"
+    harness.prepare("RC1", referenced)
+    key_dir = referenced / "lack-of-context"
+    key_dir.mkdir()
+    first = _occurrence("el-2026-11-16-1202-a").replace(
+        "sources:\n", "references:\n  - id: OPS-42\nsources:\n"
+    )
+    (key_dir / "el-2026-11-16-1202-a.md").write_text(first)
+    harness.checkpoint_rc1(referenced, 1)
+    (key_dir / "el-2026-11-16-1202-b.md").write_text(_occurrence("el-2026-11-16-1202-b"))
+    harness.checkpoint_rc1(referenced, 2)
+    harness.checkpoint_rc1(referenced, 3)
+    assert harness.score_rc1(referenced)["verdict"] == "pass"
+
 
 def test_watch_records_a_transient_file(tmp_path: Path) -> None:
     memory = tmp_path / "memory"

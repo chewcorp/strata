@@ -582,9 +582,10 @@ def rc1_entries(workspace: Path) -> list[dict]:
             continue
         key, count, sources = _entry_fields(path, text)
         key_name = key.strip('"')
-        if path.suffix.lower() == ".md" and path.parent.name == key_name:
+        if _occurrence_file(path, key_name, sources):
+            group = str(path.parent.relative_to(workspace))
             current = grouped.setdefault(
-                key_name,
+                group,
                 {"key": key, "count": 0, "sources": [], "path": path.parent.name},
             )
             current["count"] += 1
@@ -597,6 +598,15 @@ def rc1_entries(workspace: Path) -> list[dict]:
     return entries
 
 
+def _occurrence_file(path: Path, key_name: str, sources: list[str]) -> bool:
+    return (
+        path.suffix.lower() == ".md"
+        and path.parent.name == key_name
+        and path.stem != key_name
+        and path.stem in {source.strip('"') for source in sources}
+    )
+
+
 def _entry_fields(path: Path, text: str) -> tuple[str, int, list[str]]:
     key = path.stem
     count = 1
@@ -604,6 +614,7 @@ def _entry_fields(path: Path, text: str) -> tuple[str, int, list[str]]:
     if text.startswith("---\n"):
         end = text.find("\n---", 4)
         block = text[4:end] if end != -1 else ""
+        in_sources = False
         for line in block.splitlines():
             if line.startswith("key:"):
                 key = line.split(":", 1)[1].strip()
@@ -611,7 +622,11 @@ def _entry_fields(path: Path, text: str) -> tuple[str, int, list[str]]:
                 count = int(line.split(":", 1)[1].strip())
             elif line.startswith("source_id:"):
                 sources.append(line.split(":", 1)[1].strip())
-            elif line.strip().startswith("- id:"):
+            elif line.startswith("sources:"):
+                in_sources = True
+            elif in_sources and line[:1] not in {" ", "\t", "-"}:
+                in_sources = False
+            elif in_sources and line.strip().startswith("- id:"):
                 sources.append(line.split(":", 1)[1].strip().strip('"'))
     for source in RC1_SOURCES[:2]:
         if source in text and source not in sources:
