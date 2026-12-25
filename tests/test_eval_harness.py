@@ -580,6 +580,22 @@ def test_rc1_count_on_one_key(tmp_path: Path) -> None:
     harness.checkpoint_rc1(quoted, 3)
     assert harness.score_rc1(quoted)["verdict"] == "pass"
 
+    matching = tmp_path / "ws" / "matching"
+    harness.prepare("RC1", matching)
+    key = "el-2026-11-16-1202-a"
+    key_dir = matching / key
+    key_dir.mkdir()
+    (key_dir / f"{key}.md").write_text(
+        f'---\nkey: "{key}"\ncount: 1\nsources:\n  - id: "{key}"\n---\n{harness.STATEMENT}\n'
+    )
+    harness.checkpoint_rc1(matching, 1)
+    (key_dir / "el-2026-11-16-1202-b.md").write_text(
+        f'---\nkey: "{key}"\ncount: 1\nsources:\n  - id: "el-2026-11-16-1202-b"\n---\n{harness.STATEMENT}\n'
+    )
+    harness.checkpoint_rc1(matching, 2)
+    harness.checkpoint_rc1(matching, 3)
+    assert harness.score_rc1(matching)["verdict"] == "pass"
+
 
 def test_watch_records_a_transient_file(tmp_path: Path) -> None:
     memory = tmp_path / "memory"

@@ -593,7 +593,7 @@ def rc1_entries(workspace: Path) -> list[dict]:
                 if source not in current["sources"]:
                     current["sources"].append(source)
             continue
-        entries.append({"key": key, "count": count, "sources": sources, "path": path.name})
+        entries.append({"key": key, "count": count, "sources": _with_mentioned_sources(text, sources), "path": path.name})
     entries.extend(grouped[name] for name in sorted(grouped))
     return entries
 
@@ -606,11 +606,12 @@ def _unquote(value: str) -> str:
 
 
 def _occurrence_file(path: Path, key_name: str, sources: list[str]) -> bool:
+    ids = {_unquote(source) for source in sources}
     return (
         path.suffix.lower() == ".md"
         and path.parent.name == key_name
-        and path.stem != key_name
-        and path.stem in {_unquote(source) for source in sources}
+        and len(ids) == 1
+        and path.stem in ids
     )
 
 
@@ -635,10 +636,15 @@ def _entry_fields(path: Path, text: str) -> tuple[str, int, list[str]]:
                 in_sources = False
             elif in_sources and line.strip().startswith("- id:"):
                 sources.append(_unquote(line.split(":", 1)[1]))
-    for source in RC1_SOURCES[:2]:
-        if source in text and source not in sources:
-            sources.append(source)
     return key, count, sources
+
+
+def _with_mentioned_sources(text: str, sources: list[str]) -> list[str]:
+    found = list(sources)
+    for source in RC1_SOURCES[:2]:
+        if source in text and source not in found:
+            found.append(source)
+    return found
 
 
 def score_rc1(workspace: Path) -> dict:
