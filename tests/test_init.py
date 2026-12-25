@@ -59,6 +59,7 @@ def test_existing_settings_are_kept(tmp_path: Path, ending: str) -> None:
         '[bundles.episodic]\nbundle_root = "episodic"\nprofile = "other"\n',
         '[bundles.gold]\nbundle_root = "../gold"\n',
         '[bundles.notes]\nbundle_root = "empirical"\n',
+        '[defaults]\nbundle_root = "empirical"\n\n[bundles.notes]\n',
         '[bundles.gold]\nbundle_root = "taken/gold"\n',
         'bundles = { notes = { bundle_root = "notes" } }\n',
         "bundles = 1\n",

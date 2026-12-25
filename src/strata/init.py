@@ -53,12 +53,14 @@ def init(config_path: str | Path) -> list[str]:
     profiles, bundles = data.get("profiles", {}), data.get("bundles", {})
     if not isinstance(profiles, dict) or not isinstance(bundles, dict):
         raise CaptureUsage(f"profiles and bundles must be tables in {path}")
+    defaults = data.get("defaults")
+    inherited = defaults.get("bundle_root") if isinstance(defaults, dict) else None
     tables = {f"profiles.{name}": _PROFILES[name] for name in _PROFILES if name not in profiles}
     for name in _PROFILES:
         if name in bundles:
             continue
         for other, spec in bundles.items():
-            if isinstance(spec, dict) and _root_under(project, spec.get("bundle_root")) == project / name:
+            if isinstance(spec, dict) and _root_under(project, spec.get("bundle_root", inherited)) == project / name:
                 raise CaptureUsage(f"bundle {other!r} already uses the folder {name}")
         tables[f"bundles.{name}"] = f'[bundles.{name}]\nbundle_root = "{name}"\nprofile = "{name}"\n'
 
