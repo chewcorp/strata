@@ -215,6 +215,10 @@ def _layers(config_path: str | Path) -> _Layers:
         data = tomllib.loads(path.read_text(encoding="utf-8"))
     except tomllib.TOMLDecodeError as exc:
         raise CaptureUsage(f"invalid okf-core.toml: {exc}") from exc
+    return _layers_from(project, data)
+
+
+def _layers_from(project: Path, data: dict[str, Any]) -> _Layers:
     bundles = data.get("bundles") if isinstance(data, dict) else None
     if not isinstance(bundles, dict):
         raise CaptureUsage("okf-core.toml needs a bundles table")

@@ -11,6 +11,7 @@ from strata.analyze import analyze
 from strata.capture import CaptureUsage, call_from_mapping, correct, format_report
 from strata.claude_code import read_transcript
 from strata.curate import curate, format_curation
+from strata.init import init
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -40,8 +41,13 @@ def main(argv: list[str] | None = None) -> int:
     curate_parser.add_argument(
         "--out", required=True, type=Path, help="new or empty directory for the proposed notes"
     )
+    init_parser = sub.add_parser("init", help="add the three bundles to a project's okf-core.toml")
+    init_parser.add_argument("--config", type=Path, default=Path("okf-core.toml"))
     args = parser.parse_args(argv)
     try:
+        if args.command == "init":
+            sys.stdout.write("".join(f"init: {line}\n" for line in init(args.config) or ["no changes"]))
+            return 0
         if args.command == "curate":
             sys.stdout.write(format_curation(curate(args.config, args.out)))
             return 0

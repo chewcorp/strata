@@ -14,6 +14,25 @@ okf validate --config fixtures/okf-core.toml --bundle episodic
 okf validate --config fixtures/okf-core.toml --bundle empirical
 ```
 
+## Set up a project
+
+Run this in the project folder:
+
+```sh
+strata init
+```
+
+It adds the episodic, empirical and gold bundles and their profiles to
+`okf-core.toml`, creating the file if needed, and creates the missing bundle
+folders. Settings already in the file are kept, and a second run changes
+nothing. It stops without writing if an existing `episodic`, `empirical` or
+`gold` bundle has a profile or folder strata can't use, or if another bundle
+already uses a folder it would add. Use `--config` for a file elsewhere. The
+gold profile requires no extra fields, because gold comes from upstream. No hook
+configs are written.
+
+## Layout
+
 The intended project layout is `fixtures/okf-core.toml`. Episodic and empirical are separate directories. `strata correct` writes `{key}/{source-id}.md` in the episodic directory. Each occurrence is its own file. The count for a key is the number of those files. A second call with the same key and a new source adds a file; the same source again changes nothing. `strata correct`, `strata analyze` and the MCP adapter still report one correction per key, with that count and every source. A leftover `{key}.md` from the previous layout is still read, and the next new source for that key splits it into occurrence files. A source id of `index` or `log`, in any case, is refused before anything is written. When files for one key differ, the reported text is the occurrence with the earliest `generated.at`, then the smallest source id. An unreadable file fails the read and names the path. `--trigger explicit` and `--trigger hook` write. `--trigger writable` writes nothing and prints a refusal. Other layouts are not supported.
 
 ```sh
