@@ -36,6 +36,29 @@ on rerun. Marked tool output reports a refusal without writing. The Python
 `strata.analyze` function accepts reader-supplied `TranscriptText` records;
 the bundled reader supports Claude Code only.
 
+## Curate repeated corrections
+
+`strata curate` proposes an empirical note for each correction whose count is 2
+or more and that no empirical note already cites:
+
+```sh
+strata curate --config okf-core.toml --out proposal
+```
+
+It writes `proposal/{key}.md` and never writes to the live bundles. Copy the
+notes into the empirical bundle in a pull request; merging it is the approval.
+If the empirical bundle already has a file with that name, the proposal gets a
+`-correction` suffix. `--out` must be new or empty, and outside both live
+bundles.
+
+Each note copies the reported text, sources and stamps, and adds one source with
+`resource: episodic/{key}`. Keep that source and the copied source ids when you
+edit or merge notes: the next run uses them to skip a promoted correction and to
+report it as `repeated after promotion` once it has a source the note doesn't
+list. Leave a promoted correction in episodic as it is, because `strata correct`
+refuses a repeat of a superseded one. A proposal you turn down is proposed again
+on the next run. Scheduling the run and opening the pull request are up to you.
+
 ## Corrections MCP (local synthetic fixture)
 
 With Go 1.25+, install Strata and the `okf` CLI in an active Python environment.

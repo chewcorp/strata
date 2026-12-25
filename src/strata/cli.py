@@ -10,6 +10,7 @@ from pathlib import Path
 from strata.analyze import analyze
 from strata.capture import CaptureUsage, call_from_mapping, correct, format_report
 from strata.claude_code import read_transcript
+from strata.curate import curate, format_curation
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -34,8 +35,16 @@ def main(argv: list[str] | None = None) -> int:
     analyze_parser.add_argument(
         "--verified-by", required=True, help="person who verified the correction, human:<id>"
     )
+    curate_parser = sub.add_parser("curate", help="propose empirical notes for repeated corrections")
+    curate_parser.add_argument("--config", required=True, type=Path)
+    curate_parser.add_argument(
+        "--out", required=True, type=Path, help="new or empty directory for the proposed notes"
+    )
     args = parser.parse_args(argv)
     try:
+        if args.command == "curate":
+            sys.stdout.write(format_curation(curate(args.config, args.out)))
+            return 0
         if args.command == "analyze":
             results = analyze(
                 args.config, read_transcript(args.transcript), verified_by=args.verified_by

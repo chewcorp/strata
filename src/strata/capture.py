@@ -129,6 +129,7 @@ class _Write:
 class _Layers:
     project: Path
     episodic: Path | None
+    empirical: Path | None
 
 
 def call_from_mapping(data: Mapping[str, Any]) -> CaptureCall:
@@ -216,11 +217,12 @@ def _layers(config_path: str | Path) -> _Layers:
     bundles = data.get("bundles") if isinstance(data, dict) else None
     if not isinstance(bundles, dict):
         raise CaptureUsage("okf-core.toml needs a bundles table")
-    episodic_spec = bundles.get("episodic")
-    episodic: Path | None = None
-    if isinstance(episodic_spec, dict) and episodic_spec.get("profile") == "episodic":
-        episodic = _root_under(project, episodic_spec.get("bundle_root"))
-    return _Layers(project=project, episodic=episodic)
+    roots: dict[str, Path | None] = {}
+    for name in ("episodic", "empirical"):
+        spec = bundles.get(name)
+        matches = isinstance(spec, dict) and spec.get("profile") == name
+        roots[name] = _root_under(project, spec.get("bundle_root")) if matches else None
+    return _Layers(project=project, **roots)
 
 
 def _root_under(project: Path, raw: object) -> Path | None:
