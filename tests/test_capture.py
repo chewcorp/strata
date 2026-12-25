@@ -299,6 +299,68 @@ def test_edited_citations_are_left_unchanged(tmp_path: Path) -> None:
     assert _snapshot(tmp_path / "episodic", dotfiles=True) == bundle_before
 
 
+def test_index_file_does_not_block_listing(tmp_path: Path) -> None:
+    config = _project(tmp_path)
+    correct(config, _explicit())
+    (tmp_path / "episodic" / "index.md").write_text("# Index\n", encoding="utf-8")
+    listed = subprocess.run(
+        [sys.executable, "-m", "strata._mcp", str(config), "list"],
+        check=False,
+        capture_output=True,
+        text=True,
+        input="{}",
+        env={**os.environ, "PYTHONPATH": str(ROOT / "src")},
+    )
+    payload = json.loads(listed.stdout)
+
+    assert listed.returncode == 0, listed.stderr
+    assert [item["key"] for item in payload["result"]["corrections"]] == ["stacked-pr-merge-base"]
+
+
+def test_repeat_keeps_the_original_verifier(tmp_path: Path) -> None:
+    config = _project(tmp_path)
+    first = _replace(_explicit(), source_id="B", verified_by="human:fixture-bob", at="2026-12-25T02:00:00Z")
+    second = _replace(
+        _explicit(),
+        source_id="A",
+        source_resource="The same correction repeated.",
+        verified_by="human:fixture-alex",
+        at="2026-12-25T02:00:00Z",
+    )
+    correct(config, first)
+    correct(config, second)
+    got = subprocess.run(
+        [sys.executable, "-m", "strata._mcp", str(config), "get"],
+        check=False,
+        capture_output=True,
+        text=True,
+        input=json.dumps({"key": "stacked-pr-merge-base"}),
+        env={**os.environ, "PYTHONPATH": str(ROOT / "src")},
+    )
+    verified = json.loads(got.stdout)["result"]["verified"]
+
+    assert [item["by"] for item in verified] == ["human:fixture-bob"]
+
+
+def test_out_of_bundle_key_is_not_found(tmp_path: Path) -> None:
+    config = _project(tmp_path, seed=True)
+    missing = subprocess.run(
+        [sys.executable, "-m", "strata._mcp", str(config), "get"],
+        check=False, capture_output=True, text=True,
+        input=json.dumps({"key": "missing-key"}),
+        env={**os.environ, "PYTHONPATH": str(ROOT / "src")},
+    )
+    outside = subprocess.run(
+        [sys.executable, "-m", "strata._mcp", str(config), "get"],
+        check=False, capture_output=True, text=True,
+        input=json.dumps({"key": "../empirical/org-namespace"}),
+        env={**os.environ, "PYTHONPATH": str(ROOT / "src")},
+    )
+
+    assert json.loads(missing.stdout) == {"error": "correction not found"}
+    assert json.loads(outside.stdout) == {"error": "correction not found"}
+
+
 def test_bad_key_writes_nothing(tmp_path: Path) -> None:
     config = _project(tmp_path, seed=True)
     before = _snapshot(tmp_path)

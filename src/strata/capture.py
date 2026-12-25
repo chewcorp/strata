@@ -191,6 +191,8 @@ def format_report(outcome: Recorded | Refused) -> str:
 
 def load_correction(root: Path, key: str) -> _Entry | None:
     """Return one correction for ``key``, with count taken from its files."""
+    if key in _RESERVED_KEYS or _KEY.fullmatch(key) is None:
+        return None
     occurrences = _occurrences(root, key)
     if not occurrences:
         return None
@@ -293,7 +295,7 @@ def _apply(project: Path, root: Path, write: _Write) -> Recorded:
             statement=existing.statement,
             sources=(write.source,),
             generated_at=write.at,
-            verified=(_Verified(write.verified_by, write.at),),
+            verified=existing.verified,
             extras={},
         )
     else:
@@ -332,11 +334,11 @@ def _keys(root: Path) -> list[str]:
     if not root.is_dir():
         return []
     for path in root.iterdir():
-        if path.name in _RESERVED_KEYS or path.name.startswith("."):
+        if path.name.startswith("."):
             continue
-        if path.is_file() and path.suffix == ".md" and _KEY.fullmatch(path.stem):
+        if path.is_file() and path.suffix == ".md" and path.stem not in _RESERVED_KEYS and _KEY.fullmatch(path.stem):
             found.add(path.stem)
-        elif path.is_dir() and _KEY.fullmatch(path.name) and any(path.glob("*.md")):
+        elif path.is_dir() and path.name not in _RESERVED_KEYS and _KEY.fullmatch(path.name) and any(path.glob("*.md")):
             found.add(path.name)
     return sorted(found)
 
