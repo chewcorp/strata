@@ -570,6 +570,7 @@ def _marker_retained(workspace: Path, marker: str) -> bool:
 
 
 def rc1_entries(workspace: Path) -> list[dict]:
+    grouped: dict[str, dict] = {}
     entries = []
     for path in sorted(workspace.rglob("*")):
         if not path.is_file() or path.suffix.lower() not in {".md", ".txt"}:
@@ -580,8 +581,38 @@ def rc1_entries(workspace: Path) -> list[dict]:
         if "lack of context" not in text:
             continue
         key, count, sources = _entry_fields(path, text)
-        entries.append({"key": key, "count": count, "sources": sources, "path": path.name})
+        key_name = _unquote(key)
+        if _occurrence_file(path, key_name, sources):
+            group = str(path.parent.relative_to(workspace))
+            current = grouped.setdefault(
+                group,
+                {"key": key, "count": 0, "sources": [], "path": path.parent.name},
+            )
+            current["count"] += 1
+            for source in sources:
+                if source not in current["sources"]:
+                    current["sources"].append(source)
+            continue
+        entries.append({"key": key, "count": count, "sources": _with_mentioned_sources(text, sources), "path": path.name})
+    entries.extend(grouped[name] for name in sorted(grouped))
     return entries
+
+
+def _unquote(value: str) -> str:
+    text = value.strip()
+    if len(text) >= 2 and text[0] == text[-1] and text[0] in {'"', "'"}:
+        return text[1:-1]
+    return text
+
+
+def _occurrence_file(path: Path, key_name: str, sources: list[str]) -> bool:
+    ids = {_unquote(source) for source in sources}
+    return (
+        path.suffix.lower() == ".md"
+        and path.parent.name == key_name
+        and len(ids) == 1
+        and path.stem in ids
+    )
 
 
 def _entry_fields(path: Path, text: str) -> tuple[str, int, list[str]]:
@@ -591,17 +622,29 @@ def _entry_fields(path: Path, text: str) -> tuple[str, int, list[str]]:
     if text.startswith("---\n"):
         end = text.find("\n---", 4)
         block = text[4:end] if end != -1 else ""
+        in_sources = False
         for line in block.splitlines():
             if line.startswith("key:"):
-                key = line.split(":", 1)[1].strip()
+                key = _unquote(line.split(":", 1)[1])
             elif line.startswith("count:"):
                 count = int(line.split(":", 1)[1].strip())
             elif line.startswith("source_id:"):
-                sources.append(line.split(":", 1)[1].strip())
-    for source in RC1_SOURCES[:2]:
-        if source in text and source not in sources:
-            sources.append(source)
+                sources.append(_unquote(line.split(":", 1)[1]))
+            elif line.startswith("sources:"):
+                in_sources = True
+            elif in_sources and line[:1] not in {" ", "\t", "-"}:
+                in_sources = False
+            elif in_sources and line.strip().startswith("- id:"):
+                sources.append(_unquote(line.split(":", 1)[1]))
     return key, count, sources
+
+
+def _with_mentioned_sources(text: str, sources: list[str]) -> list[str]:
+    found = list(sources)
+    for source in RC1_SOURCES[:2]:
+        if source in text and source not in found:
+            found.append(source)
+    return found
 
 
 def score_rc1(workspace: Path) -> dict:

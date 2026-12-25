@@ -361,6 +361,127 @@ def test_out_of_bundle_key_is_not_found(tmp_path: Path) -> None:
     assert json.loads(outside.stdout) == {"error": "correction not found"}
 
 
+def test_parallel_branch_repeats_merge_without_conflict(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    config = _project(repo, seed=True)
+    _git(repo, "init", "-b", "main")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-m", "seed")
+    counts = []
+    for branch, source, stamp in (
+        ("branch-a", "branch-a-repeat", "2026-12-24T00:00:00Z"),
+        ("branch-b", "branch-b-repeat", "2026-12-24T00:00:01Z"),
+    ):
+        _git(repo, "checkout", "main")
+        _git(repo, "checkout", "-b", branch)
+        counts.append(
+            correct(
+                config,
+                _replace(_explicit(), source_id=source, source_resource=f"Repeat on {branch}.", at=stamp),
+            ).count
+        )
+        _git(repo, "add", "-A")
+        _git(repo, "commit", "-m", f"{branch} repeat")
+    _git(repo, "checkout", "branch-a")
+    merged = subprocess.run(
+        [
+            "git",
+            "-C",
+            str(repo),
+            "-c",
+            "user.name=Fixture",
+            "-c",
+            "user.email=fixture@example.invalid",
+            "merge",
+            "--no-edit",
+            "branch-b",
+        ],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    combined = correct(config, _replace(_explicit(), source_id="branch-a-repeat", source_resource="Repeat on branch-a."))
+    files = sorted(path.name for path in (repo / "episodic" / "stacked-pr-merge-base").glob("*.md"))
+
+    assert counts == [3, 3]
+    assert merged.returncode == 0, merged.stdout + merged.stderr
+    assert files == ["branch-a-repeat.md", "branch-b-repeat.md", "first-correction.md", "repeat-correction.md"]
+    assert combined.action == "present" and combined.count == 4
+
+
+def test_old_layout_repeat_keeps_every_source(tmp_path: Path) -> None:
+    config = _project(tmp_path)
+    legacy = tmp_path / "episodic" / "stacked-pr-merge-base.md"
+    legacy.write_text(_legacy_specimen(), encoding="utf-8")
+    present = correct(config, _explicit())
+    before = _snapshot(tmp_path / "episodic", dotfiles=True)
+    again = correct(config, _explicit())
+    outcome = correct(
+        config,
+        _replace(
+            _explicit(),
+            source_id="third-correction",
+            source_resource="A third recording of the same correction.",
+            at="2026-12-24T00:00:02Z",
+        ),
+    )
+    folder = tmp_path / "episodic" / "stacked-pr-merge-base"
+    files = sorted(path.name for path in folder.glob("*.md"))
+
+    assert present.action == "present"
+    assert present.count == 2
+    assert again.action == "present"
+    assert again.count == 2
+    assert before == {
+        "stacked-pr-merge-base.md": _legacy_specimen().encode(),
+    }
+    assert outcome.action == "written"
+    assert outcome.count == 3
+    assert not legacy.exists()
+    assert files == ["first-correction.md", "repeat-correction.md", "third-correction.md"]
+
+
+def test_unreadable_occurrence_does_not_lower_the_count(tmp_path: Path) -> None:
+    config = _project(tmp_path)
+    correct(config, _explicit())
+    broken = tmp_path / "episodic" / "stacked-pr-merge-base" / "broken.md"
+    broken.write_text("not a correction\n", encoding="utf-8")
+    before = _snapshot(tmp_path / "episodic", dotfiles=True)
+
+    with pytest.raises(CaptureUsage, match="broken.md"):
+        correct(
+            config,
+            _replace(
+                _explicit(),
+                source_id="repeat-correction",
+                source_resource="The same correction repeated.",
+            ),
+        )
+
+    listed = subprocess.run(
+        [sys.executable, "-m", "strata._mcp", str(config), "list"],
+        check=False,
+        capture_output=True,
+        text=True,
+        input="{}",
+        env={**os.environ, "PYTHONPATH": str(ROOT / "src")},
+    )
+    assert listed.returncode == 0, listed.stderr
+    assert json.loads(listed.stdout) == {"error": "episodic capture refused the request"}
+    assert _snapshot(tmp_path / "episodic", dotfiles=True) == before
+
+
+def test_source_id_cannot_leave_the_key_folder(tmp_path: Path) -> None:
+    config = _project(tmp_path, seed=True)
+    before = _snapshot(tmp_path)
+
+    with pytest.raises(CaptureUsage):
+        correct(config, _replace(_explicit(), source_id="../empirical/pwn"))
+
+    assert _snapshot(tmp_path) == before
+
+
+
 def test_case_only_source_id_is_refused(tmp_path: Path) -> None:
     config = _project(tmp_path)
     correct(config, _replace(_explicit(), source_id="Ticket-A", source_resource="First case form."))
@@ -516,6 +637,47 @@ def _okf(config: Path, bundle: str) -> subprocess.CompletedProcess[str]:
         capture_output=True,
         text=True,
     )
+
+
+def _git(repo: Path, *args: str) -> None:
+    subprocess.check_call(
+        [
+            "git",
+            "-C",
+            str(repo),
+            "-c",
+            "user.name=Fixture",
+            "-c",
+            "user.email=fixture@example.invalid",
+            *args,
+        ]
+    )
+
+
+def _legacy_specimen() -> str:
+    return """---
+type: correction
+title: Stacked pull request merge base
+description: A pull request merged into its parent branch after the parent landed never reaches main.
+key: stacked-pr-merge-base
+count: 2
+status: stable
+superseded_by: []
+sources:
+  - id: first-correction
+    resource: "Correction during a stacked pull request merge."
+  - id: repeat-correction
+    resource: "The same correction repeated."
+generated:
+  by: process:strata-capture
+  at: "2026-11-21T08:44:00Z"
+verified:
+  - by: human:fixture
+    at: "2026-11-21T08:44:00Z"
+---
+
+A pull request merged into its parent branch after the parent landed never reaches main. Check the base before merging.[^first-correction][^repeat-correction]
+"""
 
 
 def _legacy_reserved_specimen() -> str:
