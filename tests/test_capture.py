@@ -384,8 +384,21 @@ def test_parallel_branch_repeats_merge_without_conflict(tmp_path: Path) -> None:
         _git(repo, "commit", "-m", f"{branch} repeat")
     _git(repo, "checkout", "branch-a")
     merged = subprocess.run(
-        ["git", "-C", str(repo), "merge", "--no-edit", "branch-b"],
-        check=False, capture_output=True, text=True,
+        [
+            "git",
+            "-C",
+            str(repo),
+            "-c",
+            "user.name=Fixture",
+            "-c",
+            "user.email=fixture@example.invalid",
+            "merge",
+            "--no-edit",
+            "branch-b",
+        ],
+        check=False,
+        capture_output=True,
+        text=True,
     )
     combined = correct(config, _replace(_explicit(), source_id="branch-a-repeat", source_resource="Repeat on branch-a."))
     files = sorted(path.name for path in (repo / "episodic" / "stacked-pr-merge-base").glob("*.md"))
