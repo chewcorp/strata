@@ -287,6 +287,7 @@ def _apply(project: Path, root: Path, write: _Write) -> Recorded:
     if existing is not None and any(source.id == write.source.id for source in existing.sources):
         return _recorded("present", project, _present_path(root, write.key, write.source.id), existing)
     if existing is not None:
+        _refuse_case_conflict(write.source.id, existing.sources)
         _migrate_legacy(root, write.key)
         entry = _Entry(
             key=existing.key,
@@ -416,6 +417,7 @@ def _migrate_legacy(root: Path, key: str) -> None:
     if not legacy.is_file():
         return
     entry = _read_entry(legacy, key, source_id=None)
+    _refuse_legacy_case_conflict(entry.sources)
     for source in entry.sources:
         destination = _occurrence_path(root, key, source.id)
         if destination.is_file():
@@ -443,6 +445,27 @@ def _present_path(root: Path, key: str, source_id: str) -> Path:
     if occurrence.is_file():
         return occurrence
     return root / f"{key}.md"
+
+
+def _refuse_case_conflict(source_id: str, sources: tuple[_Source, ...]) -> None:
+    folded = source_id.casefold()
+    for source in sources:
+        if source.id != source_id and source.id.casefold() == folded:
+            raise CaptureUsage(
+                f"source id {source_id!r} matches recorded source id {source.id!r} when case is ignored"
+            )
+
+
+def _refuse_legacy_case_conflict(sources: tuple[_Source, ...]) -> None:
+    seen: dict[str, str] = {}
+    for source in sources:
+        folded = source.id.casefold()
+        previous = seen.get(folded)
+        if previous is not None and previous != source.id:
+            raise CaptureUsage(
+                f"source id {source.id!r} matches recorded source id {previous!r} when case is ignored"
+            )
+        seen[folded] = source.id
 
 
 def _occurrence_path(root: Path, key: str, source_id: str) -> Path:

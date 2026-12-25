@@ -361,6 +361,42 @@ def test_out_of_bundle_key_is_not_found(tmp_path: Path) -> None:
     assert json.loads(outside.stdout) == {"error": "correction not found"}
 
 
+def test_case_only_source_id_is_refused(tmp_path: Path) -> None:
+    config = _project(tmp_path)
+    correct(config, _replace(_explicit(), source_id="Ticket-A", source_resource="First case form."))
+    before = _snapshot(tmp_path / "episodic", dotfiles=True)
+    with pytest.raises(CaptureUsage, match="Ticket-A.*ticket-a|ticket-a.*Ticket-A"):
+        correct(config, _replace(_explicit(), source_id="ticket-a", source_resource="Other case form."))
+    again = correct(config, _replace(_explicit(), source_id="Ticket-A", source_resource="First case form."))
+
+    assert again.action == "present"
+    assert again.count == 1
+    assert _snapshot(tmp_path / "episodic", dotfiles=True) == before
+    assert not (tmp_path / "episodic" / "stacked-pr-merge-base" / "ticket-a.md").exists()
+
+
+def test_legacy_case_only_sources_are_left_unchanged(tmp_path: Path) -> None:
+    config = _project(tmp_path)
+    legacy = tmp_path / "episodic" / "stacked-pr-merge-base.md"
+    legacy.write_text(
+        _legacy_case_specimen(),
+        encoding="utf-8",
+    )
+    before = legacy.read_bytes()
+    with pytest.raises(CaptureUsage, match="Ticket-A.*ticket-a|ticket-a.*Ticket-A"):
+        correct(
+            config,
+            _replace(
+                _explicit(),
+                source_id="Ticket-B",
+                source_resource="A third recording of the same correction.",
+            ),
+        )
+
+    assert legacy.read_bytes() == before
+    assert not (tmp_path / "episodic" / "stacked-pr-merge-base").exists()
+
+
 def test_bad_key_writes_nothing(tmp_path: Path) -> None:
     config = _project(tmp_path, seed=True)
     before = _snapshot(tmp_path)
@@ -449,6 +485,32 @@ def _okf(config: Path, bundle: str) -> subprocess.CompletedProcess[str]:
         capture_output=True,
         text=True,
     )
+
+
+def _legacy_case_specimen() -> str:
+    return """---
+type: correction
+title: Stacked pull request merge base
+description: A pull request merged into its parent branch after the parent landed never reaches main.
+key: stacked-pr-merge-base
+count: 2
+status: stable
+superseded_by: []
+sources:
+  - id: Ticket-A
+    resource: "First case form."
+  - id: ticket-a
+    resource: "Other case form."
+generated:
+  by: process:strata-capture
+  at: "2026-11-21T08:44:00Z"
+verified:
+  - by: human:fixture
+    at: "2026-11-21T08:44:00Z"
+---
+
+A pull request merged into its parent branch after the parent landed never reaches main. Check the base before merging.[^Ticket-A][^ticket-a]
+"""
 
 
 def _okf_bin() -> str:
