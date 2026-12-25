@@ -14,7 +14,7 @@ okf validate --config fixtures/okf-core.toml --bundle episodic
 okf validate --config fixtures/okf-core.toml --bundle empirical
 ```
 
-The intended project layout is `fixtures/okf-core.toml`. Episodic and empirical are separate directories. `strata correct` writes `{key}.md` in the episodic directory. A second call with the same key raises `count` and appends a source. `--trigger explicit` and `--trigger hook` write. `--trigger writable` writes nothing and prints a refusal. Other layouts are not supported.
+The intended project layout is `fixtures/okf-core.toml`. Episodic and empirical are separate directories. `strata correct` writes `{key}/{source-id}.md` in the episodic directory. Each occurrence is its own file. The count for a key is the number of those files. A second call with the same key and a new source adds a file; the same source again changes nothing. `strata correct`, `strata analyze` and the MCP adapter still report one correction per key, with that count and every source. A leftover `{key}.md` from the previous layout is still read, and the next new source for that key splits it into occurrence files. When files for one key differ, the reported text is the occurrence with the earliest `generated.at`, then the smallest source id. An unreadable file fails the read and names the path. `--trigger explicit` and `--trigger hook` write. `--trigger writable` writes nothing and prints a refusal. Other layouts are not supported.
 
 ```sh
 pip install -e .
@@ -53,8 +53,9 @@ Both seats can call `corrections_list` (no arguments) and `corrections_get`
 The server policy binds each approved source to its correction text, resource,
 and human verifier; the authenticated seat is recorded separately as invocation
 audit in the optional episodic `invocations` field. Retrying the same key and
-source changes nothing. A distinct source increments the count without
-replacing the original text.
+source changes nothing. A distinct source adds a file and increments the count
+without replacing the original text. List and get still return one correction
+per key.
 
 Use a copy of `fixtures/` if you don't want writes in the checkout. Run
 `go test ./...` from `mcp/` with `python3`, `strata`, and `okf` on `PATH`.

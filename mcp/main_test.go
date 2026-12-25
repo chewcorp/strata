@@ -100,7 +100,7 @@ func TestCorrectionsRegister(t *testing.T) {
 	if listed := decode[struct{ Corrections []entry }](t, result, err); len(listed.Corrections) != 2 {
 		t.Fatalf("listed %+v", listed.Corrections)
 	}
-	checkCLIParity(t, ctx, first, config.Sources["A"], before["episodic/"+fixtureKey+".md"])
+	checkCLIParity(t, ctx, first, config.Sources["A"], before["episodic/"+fixtureKey+"/A.md"])
 
 	writer = connect(t, ctx, s.URL, writerToken)
 	result, err = record(reader, "B")
@@ -183,7 +183,7 @@ func checkCLIParity(t *testing.T, ctx context.Context, first entry, source appro
 	before := snapshot(t, dir)
 	front, audit, ok := strings.Cut(mcpFile, "invocations:\n")
 	_, body, closed := strings.Cut(audit, "---\n")
-	if !ok || !closed || before["episodic/"+fixtureKey+".md"] != front+"---\n"+body {
+	if !ok || !closed || before["episodic/"+fixtureKey+"/A.md"] != front+"---\n"+body {
 		t.Fatal("MCP and CLI records differ beyond invocation audit")
 	}
 	cli("explicit", "correct: present\nkey: "+fixtureKey+"\ncount: 1")
@@ -258,7 +258,12 @@ func checkRefusal(t *testing.T, result *mcp.CallToolResult, err error, message s
 
 func seedStore(t *testing.T, dir string) string {
 	t.Helper()
-	for _, name := range []string{"okf-core.toml", "episodic/stacked-pr-merge-base.md", "empirical/org-namespace.md"} {
+	for _, name := range []string{
+		"okf-core.toml",
+		"episodic/stacked-pr-merge-base/first-correction.md",
+		"episodic/stacked-pr-merge-base/repeat-correction.md",
+		"empirical/org-namespace.md",
+	} {
 		path := filepath.Join(dir, name)
 		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 			t.Fatal(err)

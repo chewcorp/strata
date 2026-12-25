@@ -1,8 +1,10 @@
-"""Write one episodic correction per key.
+"""Write one episodic occurrence per correction source.
 
-A repeat of a key raises ``count`` and appends a source. A writable trigger
-writes nothing. Bundle writes stay inside the episodic bundle root from
-``okf-core.toml``.
+Each source is stored as ``episodic/<key>/<source-id>.md``. The count for a
+key is the number of distinct source ids. A leftover ``episodic/<key>.md`` is
+still read, and the next new source for that key splits it into occurrence
+files. A writable trigger writes nothing. Bundle writes stay inside the
+episodic bundle root from ``okf-core.toml``.
 """
 
 from __future__ import annotations
@@ -187,6 +189,19 @@ def format_report(outcome: Recorded | Refused) -> str:
     raise CaptureUsage(f"unknown capture result {type(outcome).__name__}")
 
 
+def load_correction(root: Path, key: str) -> _Entry | None:
+    """Return one correction for ``key``, with count taken from its files."""
+    occurrences = _occurrences(root, key)
+    if not occurrences:
+        return None
+    return _combine(key, occurrences)
+
+
+def list_corrections(root: Path) -> list[_Entry]:
+    """Return one correction per key in the episodic bundle."""
+    return [entry for key in _keys(root) if (entry := load_correction(root, key)) is not None]
+
+
 def _layers(config_path: str | Path) -> _Layers:
     path = Path(config_path)
     if not path.is_file():
@@ -265,22 +280,21 @@ def _clock(value: str) -> str:
 
 
 def _apply(project: Path, root: Path, write: _Write) -> Recorded:
-    destination = root / f"{write.key}.md"
-    if destination.exists() and not destination.is_file():
-        raise CaptureUsage("episodic entry path is not a file")
-    if destination.is_file():
-        entry = _load(destination, write.key)
-        if any(source.id == write.source.id for source in entry.sources):
-            return _recorded("present", project, destination, entry)
+    destination = _occurrence_path(root, write.key, write.source.id)
+    existing = load_correction(root, write.key)
+    if existing is not None and any(source.id == write.source.id for source in existing.sources):
+        return _recorded("present", project, _present_path(root, write.key, write.source.id), existing)
+    if existing is not None:
+        _migrate_legacy(root, write.key)
         entry = _Entry(
-            key=entry.key,
-            title=entry.title,
-            description=entry.description,
-            statement=entry.statement,
-            sources=entry.sources + (write.source,),
-            generated_at=entry.generated_at,
-            verified=entry.verified,
-            extras=entry.extras,
+            key=existing.key,
+            title=existing.title,
+            description=existing.description,
+            statement=existing.statement,
+            sources=(write.source,),
+            generated_at=write.at,
+            verified=(_Verified(write.verified_by, write.at),),
+            extras={},
         )
     else:
         entry = _Entry(
@@ -295,11 +309,13 @@ def _apply(project: Path, root: Path, write: _Write) -> Recorded:
         )
     if write.invoked_by:
         entry.extras["invocations"] = {
-            **entry.extras.get("invocations", {}),
             write.source.id: {"by": write.invoked_by, "verified_by": write.verified_by},
         }
     _atomic_write(destination, _render(entry))
-    return _recorded("written", project, destination, entry)
+    recorded = load_correction(root, write.key)
+    if recorded is None:
+        raise CaptureUsage("episodic entry was not written")
+    return _recorded("written", project, destination, recorded)
 
 
 def _recorded(action: str, project: Path, destination: Path, entry: _Entry) -> Recorded:
@@ -309,6 +325,134 @@ def _recorded(action: str, project: Path, destination: Path, entry: _Entry) -> R
         count=len(entry.sources),
         path=destination.relative_to(project).as_posix(),
     )
+
+
+def _keys(root: Path) -> list[str]:
+    found: set[str] = set()
+    if not root.is_dir():
+        return []
+    for path in root.iterdir():
+        if path.name in _RESERVED_KEYS or path.name.startswith("."):
+            continue
+        if path.is_file() and path.suffix == ".md" and _KEY.fullmatch(path.stem):
+            found.add(path.stem)
+        elif path.is_dir() and _KEY.fullmatch(path.name) and any(path.glob("*.md")):
+            found.add(path.name)
+    return sorted(found)
+
+
+def _occurrences(root: Path, key: str) -> list[_Entry]:
+    found: list[_Entry] = []
+    legacy = root / f"{key}.md"
+    if legacy.exists():
+        if not legacy.is_file():
+            raise CaptureUsage(f"episodic entry path is not a file: {legacy}")
+        found.append(_read_entry(legacy, key, source_id=None))
+    folder = root / key
+    if folder.exists():
+        if not folder.is_dir():
+            raise CaptureUsage(f"episodic key path is not a directory: {folder}")
+        for path in sorted(folder.glob("*.md")):
+            if path.name.startswith("."):
+                continue
+            if not path.is_file():
+                raise CaptureUsage(f"episodic entry path is not a file: {path}")
+            found.append(_read_entry(path, key, source_id=path.stem))
+    return found
+
+
+def _read_entry(path: Path, key: str, source_id: str | None) -> _Entry:
+    try:
+        entry = _load(path, key)
+    except CaptureUsage as exc:
+        raise CaptureUsage(f"{path}: {exc}") from exc
+    except (OSError, UnicodeError) as exc:
+        raise CaptureUsage(f"{path}: episodic entry is not readable") from exc
+    if source_id is not None:
+        if len(entry.sources) != 1 or entry.sources[0].id != source_id:
+            raise CaptureUsage(f"{path}: occurrence file must hold its own source id")
+    return entry
+
+
+def _combine(key: str, occurrences: list[_Entry]) -> _Entry:
+    ranked = sorted(occurrences, key=lambda entry: (entry.generated_at, _first_source(entry)))
+    chosen = ranked[0]
+    sources: list[_Source] = []
+    seen: set[str] = set()
+    invocations: dict[str, Any] = {}
+    extras = {name: value for name, value in chosen.extras.items() if name != "invocations"}
+    for entry in ranked:
+        for source in entry.sources:
+            if source.id in seen:
+                continue
+            seen.add(source.id)
+            sources.append(source)
+        recorded = entry.extras.get("invocations")
+        if isinstance(recorded, dict):
+            for source_id, value in recorded.items():
+                invocations.setdefault(source_id, value)
+    if invocations:
+        extras["invocations"] = invocations
+    return _Entry(
+        key=key,
+        title=chosen.title,
+        description=chosen.description,
+        statement=chosen.statement,
+        sources=tuple(sources),
+        generated_at=chosen.generated_at,
+        verified=chosen.verified,
+        extras=extras,
+    )
+
+
+def _first_source(entry: _Entry) -> str:
+    return min(source.id for source in entry.sources)
+
+
+def _migrate_legacy(root: Path, key: str) -> None:
+    legacy = root / f"{key}.md"
+    if not legacy.is_file():
+        return
+    entry = _read_entry(legacy, key, source_id=None)
+    for source in entry.sources:
+        destination = _occurrence_path(root, key, source.id)
+        if destination.is_file():
+            continue
+        extras = {name: value for name, value in entry.extras.items() if name != "invocations"}
+        recorded = entry.extras.get("invocations")
+        if isinstance(recorded, dict) and source.id in recorded:
+            extras["invocations"] = {source.id: recorded[source.id]}
+        piece = _Entry(
+            key=entry.key,
+            title=entry.title,
+            description=entry.description,
+            statement=entry.statement,
+            sources=(source,),
+            generated_at=entry.generated_at,
+            verified=entry.verified,
+            extras=extras,
+        )
+        _atomic_write(destination, _render(piece))
+    legacy.unlink()
+
+
+def _present_path(root: Path, key: str, source_id: str) -> Path:
+    occurrence = root / key / f"{source_id}.md"
+    if occurrence.is_file():
+        return occurrence
+    return root / f"{key}.md"
+
+
+def _occurrence_path(root: Path, key: str, source_id: str) -> Path:
+    if _SOURCE_ID.fullmatch(source_id) is None:
+        raise CaptureUsage("source id must be a footnote slug")
+    folder = root / key
+    destination = folder / f"{source_id}.md"
+    resolved_root = root.resolve()
+    resolved = destination.resolve()
+    if resolved.parent != resolved_root / key or resolved_root not in resolved.parents:
+        raise CaptureUsage("source id must stay inside the key folder")
+    return destination
 
 
 def _load(path: Path, key: str) -> _Entry:

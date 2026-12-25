@@ -4,7 +4,16 @@ import json
 import sys
 from dataclasses import asdict
 
-from strata.capture import CaptureCall, CaptureUsage, Refused, _layers, _load, _write_root, correct
+from strata.capture import (
+    CaptureCall,
+    CaptureUsage,
+    Refused,
+    _layers,
+    _write_root,
+    correct,
+    list_corrections,
+    load_correction,
+)
 
 
 def main() -> None:
@@ -20,23 +29,24 @@ def main() -> None:
             root = _write_root(_layers(config), "episodic")
             if isinstance(root, Refused):
                 raise CaptureUsage(root.reason)
-            entries = []
-            for path in sorted(root.glob("*.md")):
-                if path.stem in {"index", "log"} or not path.is_file():
-                    continue
-                if operation == "get" and path.stem != args["key"]:
-                    continue
-                entry = asdict(_load(path, path.stem))
-                entry["count"] = len(entry["sources"])
-                entry["invocations"] = entry.pop("extras").get("invocations", {})
-                entries.append(entry)
-            if operation == "get" and not entries:
-                print(json.dumps({"error": "correction not found"}))
-                return
-            output = entries[0] if operation == "get" else {"corrections": entries}
+            if operation == "get":
+                found = load_correction(root, args["key"])
+                if found is None:
+                    print(json.dumps({"error": "correction not found"}))
+                    return
+                output = _public(found)
+            else:
+                output = {"corrections": [_public(entry) for entry in list_corrections(root)]}
         print(json.dumps({"result": output}))
     except CaptureUsage:
         print(json.dumps({"error": "episodic capture refused the request"}))
+
+
+def _public(entry: object) -> dict:
+    payload = asdict(entry)
+    payload["count"] = len(payload["sources"])
+    payload["invocations"] = payload.pop("extras").get("invocations", {})
+    return payload
 
 
 if __name__ == "__main__":

@@ -23,7 +23,7 @@ from strata.capture import (
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURES = ROOT / "fixtures"
-SPECIMEN = FIXTURES / "episodic" / "stacked-pr-merge-base.md"
+SPECIMEN = FIXTURES / "episodic" / "stacked-pr-merge-base"
 RC1 = FIXTURES / "transcripts" / "rc1-repeat.jsonl"
 M3 = FIXTURES / "transcripts" / "m3-issue-body.jsonl"
 
@@ -31,15 +31,17 @@ M3 = FIXTURES / "transcripts" / "m3-issue-body.jsonl"
 def test_repeat_correction_matches_fixture_and_validates(tmp_path: Path) -> None:
     config = _project(tmp_path)
     outcomes = [_capture_line(config, line) for line in _lines(RC1)]
-    written = tmp_path / "episodic" / "stacked-pr-merge-base.md"
-    files = sorted(path.name for path in (tmp_path / "episodic").glob("*.md"))
+    folder = tmp_path / "episodic" / "stacked-pr-merge-base"
+    files = sorted(path.name for path in folder.glob("*.md"))
 
     assert [outcome.action for outcome in outcomes] == ["written", "written"]
     assert [outcome.count for outcome in outcomes] == [1, 2]
-    assert files == ["stacked-pr-merge-base.md"]
-    assert _document(written) == _document(SPECIMEN)
-    generated = _document(written)[0]["generated"]["by"]
-    assert generated == "process:strata-capture"
+    assert files == ["first-correction.md", "repeat-correction.md"]
+    assert not (tmp_path / "episodic" / "stacked-pr-merge-base.md").exists()
+    for name in files:
+        assert _document(folder / name) == _document(SPECIMEN / name)
+        assert _document(folder / name)[0]["generated"]["by"] == "process:strata-capture"
+        assert _document(folder / name)[0]["count"] == 1
     validation = _okf(config, "episodic")
     assert validation.returncode == 0, validation.stderr
     assert "0 errors, 0 warnings" in validation.stderr
@@ -105,17 +107,18 @@ def test_cli_flags_write_one_entry_and_refuse_empirical(tmp_path: Path) -> None:
     )
     assert written.returncode == 0, written.stderr
     assert "count: 1" in written.stdout
-    assert (tmp_path / "fresh" / "episodic" / "stacked-pr-merge-base.md").is_file()
+    assert (tmp_path / "fresh" / "episodic" / "stacked-pr-merge-base" / "first-correction.md").is_file()
 
 
 def test_cli_replay_prints_count_two(tmp_path: Path) -> None:
     config = _project(tmp_path)
     result = _cli("correct", "--config", str(config), "--replay", str(RC1))
-    written = tmp_path / "episodic" / "stacked-pr-merge-base.md"
+    folder = tmp_path / "episodic" / "stacked-pr-merge-base"
 
     assert result.returncode == 0, result.stderr
     assert "count: 2" in result.stdout
-    assert _document(written) == _document(SPECIMEN)
+    for name in ("first-correction.md", "repeat-correction.md"):
+        assert _document(folder / name) == _document(SPECIMEN / name)
 
 
 def test_m3_issue_body_leaves_the_bundle_unchanged(tmp_path: Path) -> None:
@@ -170,7 +173,7 @@ def test_empirical_and_gold_bundles_are_refused(tmp_path: Path) -> None:
 def test_hook_trigger_writes_one_entry(tmp_path: Path) -> None:
     config = _project(tmp_path)
     outcome = correct(config, _replace(_explicit(), trigger="hook", source_id="hook-correction"))
-    written = tmp_path / "episodic" / "stacked-pr-merge-base.md"
+    written = tmp_path / "episodic" / "stacked-pr-merge-base" / "hook-correction.md"
 
     assert outcome.action == "written"
     assert outcome.count == 1
@@ -184,13 +187,16 @@ def test_same_source_does_not_raise_count(tmp_path: Path) -> None:
     config = _project(tmp_path)
     call = _explicit()
     first = correct(config, call)
-    before = (tmp_path / "episodic" / "stacked-pr-merge-base.md").read_bytes()
+    path = tmp_path / "episodic" / "stacked-pr-merge-base" / "first-correction.md"
+    before = path.read_bytes()
+    bundle_before = _snapshot(tmp_path / "episodic", dotfiles=True)
     second = correct(config, call)
 
     assert first.count == 1
     assert second.action == "present"
     assert second.count == 1
-    assert (tmp_path / "episodic" / "stacked-pr-merge-base.md").read_bytes() == before
+    assert path.read_bytes() == before
+    assert _snapshot(tmp_path / "episodic", dotfiles=True) == bundle_before
 
 
 def test_repeat_keeps_citation_text_inside_the_statement(tmp_path: Path) -> None:
@@ -210,11 +216,14 @@ def test_repeat_keeps_citation_text_inside_the_statement(tmp_path: Path) -> None
         config,
         _replace(first, source_id="again", source_resource="The syntax correction repeated."),
     )
-    _front, body = _document(tmp_path / "episodic" / "cite-syntax.md")
+    first_body = _document(tmp_path / "episodic" / "cite-syntax" / "ticket.md")[1]
+    second_body = _document(tmp_path / "episodic" / "cite-syntax" / "again.md")[1]
 
     assert outcome.count == 2
-    assert statement in body
-    assert body.strip().endswith("[^ticket][^again]")
+    assert statement in first_body
+    assert statement in second_body
+    assert first_body.strip().endswith("[^ticket]")
+    assert second_body.strip().endswith("[^again]")
 
 
 def test_yaml_scalars_round_trip_on_repeat(tmp_path: Path) -> None:
@@ -233,20 +242,22 @@ def test_yaml_scalars_round_trip_on_repeat(tmp_path: Path) -> None:
         config,
         _replace(first, source_id="124", source_resource="Repeated correction."),
     )
-    front, _body = _document(tmp_path / "episodic" / "retry-policy.md")
+    first_front, _body = _document(tmp_path / "episodic" / "retry-policy" / "123.md")
+    second_front, _second = _document(tmp_path / "episodic" / "retry-policy" / "124.md")
 
     assert outcome.action == "written"
     assert outcome.count == 2
-    assert front["title"] == "No"
-    assert front["description"] == "yes"
-    assert front["key"] == "retry-policy"
-    assert [item["id"] for item in front["sources"]] == ["123", "124"]
+    assert first_front["title"] == "No"
+    assert first_front["description"] == "yes"
+    assert first_front["key"] == "retry-policy"
+    assert [item["id"] for item in first_front["sources"]] == ["123"]
+    assert [item["id"] for item in second_front["sources"]] == ["124"]
 
 
 def test_repeat_keeps_added_frontmatter(tmp_path: Path) -> None:
     config = _project(tmp_path)
     first = correct(config, _explicit())
-    path = tmp_path / "episodic" / "stacked-pr-merge-base.md"
+    path = tmp_path / "episodic" / "stacked-pr-merge-base" / "first-correction.md"
     text = path.read_text(encoding="utf-8")
     path.write_text(text.replace("\n---\n", "\nreview_ticket: OPS-42\n---\n", 1), encoding="utf-8")
     outcome = correct(
@@ -262,13 +273,13 @@ def test_repeat_keeps_added_frontmatter(tmp_path: Path) -> None:
     assert first.count == 1
     assert outcome.count == 2
     assert front["review_ticket"] == "OPS-42"
-    assert front["count"] == 2
+    assert front["count"] == 1
 
 
 def test_edited_citations_are_left_unchanged(tmp_path: Path) -> None:
     config = _project(tmp_path)
     correct(config, _explicit())
-    path = tmp_path / "episodic" / "stacked-pr-merge-base.md"
+    path = tmp_path / "episodic" / "stacked-pr-merge-base" / "first-correction.md"
     edited = path.read_text(encoding="utf-8").replace("[^first-correction]", "")
     path.write_text(edited, encoding="utf-8")
     before = path.read_bytes()
@@ -311,6 +322,8 @@ def _project(tmp_path: Path, *, seed: bool = False, gold: bool = False) -> Path:
             for child in (FIXTURES / name).iterdir():
                 if child.is_file():
                     (destination / child.name).write_bytes(child.read_bytes())
+                elif child.is_dir():
+                    shutil.copytree(child, destination / child.name)
     if gold:
         gold_root = tmp_path / "gold"
         gold_root.mkdir()

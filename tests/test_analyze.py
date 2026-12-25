@@ -30,13 +30,13 @@ def test_analyze_captures_each_marked_line(tmp_path, prompt, keys):
     results = analyze(config, records, verified_by="human:operator")
     assert [result.key for result in results] == keys
     expected_ids = ["prompt-one", "prompt-one-1"][:len(keys)]
-    seen = {}
+    seen: dict[str, list[str]] = {}
     for result, source_id in zip(results, expected_ids):
-        seen.setdefault(result.path, []).append(source_id)
-    for path, source_ids in seen.items():
-        front, _ = _document(tmp_path / path)
-        assert front["count"] == len(source_ids)
-        assert [source["id"] for source in front["sources"]] == source_ids
+        seen.setdefault(result.key, []).append(source_id)
+        front, _ = _document(tmp_path / result.path)
+        assert front["count"] == 1
+        assert [source["id"] for source in front["sources"]] == [source_id]
+        assert result.count == len(seen[result.key])
 
     before = _snapshot(tmp_path, dotfiles=True)
     assert all(
@@ -57,12 +57,16 @@ def test_analyze_repeat_only_updates_episodic(tmp_path):
     assert "count: 2" in result.stdout
     after = _snapshot(tmp_path, dotfiles=True)
     changed = {path for path in before.keys() | after.keys() if before.get(path) != after.get(path)}
-    assert changed == {"episodic/check-the-merge-base.md"}
-    front, _ = _document(tmp_path / next(iter(changed)))
-    assert front["count"] == 2
-    assert len({source["id"] for source in front["sources"]}) == 2
-    assert [source["resource"].rsplit("#", 1)[-1] for source in front["sources"]] == ["L1", "L3"]
-    assert front["verified"][0]["by"] == "human:operator"
+    assert len(changed) == 2
+    assert all(path.startswith("episodic/check-the-merge-base/") for path in changed)
+    sources = []
+    for path in sorted(changed):
+        front, _ = _document(tmp_path / path)
+        assert front["count"] == 1
+        sources.extend(front["sources"])
+        assert front["verified"][0]["by"] == "human:operator"
+    assert len({source["id"] for source in sources}) == 2
+    assert sorted(source["resource"].rsplit("#", 1)[-1] for source in sources) == ["L1", "L3"]
 
     rerun = _cli(*args)
     assert rerun.returncode == 0, rerun.stderr

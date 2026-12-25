@@ -1,6 +1,9 @@
 # Fixture config for the episodic and empirical layer profiles.
 # okf validate loads profiles from this file; it does not read standalone
 # profile files. Gold is out of scope for this milestone.
+# Episodic layout: each correction occurrence is episodic/<key>/<source-id>.md.
+# The count for a key is the number of those files, not a field on one shared file.
+# A leftover episodic/<key>.md is still a valid document until the next new source.
 
 [profiles.episodic]
 optional_frontmatter = ["invocations"]
