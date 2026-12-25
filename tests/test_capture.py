@@ -397,6 +397,37 @@ def test_legacy_case_only_sources_are_left_unchanged(tmp_path: Path) -> None:
     assert not (tmp_path / "episodic" / "stacked-pr-merge-base").exists()
 
 
+@pytest.mark.parametrize("source_id", ["index", "log", "Index", "LOG"])
+def test_reserved_source_id_writes_nothing(tmp_path: Path, source_id: str) -> None:
+    config = _project(tmp_path)
+    before = _snapshot(tmp_path / "episodic", dotfiles=True)
+    with pytest.raises(CaptureUsage, match="reserved"):
+        correct(config, _replace(_explicit(), source_id=source_id, source_resource="Reserved source."))
+    assert _snapshot(tmp_path / "episodic", dotfiles=True) == before
+
+
+def test_legacy_reserved_source_is_left_unchanged(tmp_path: Path) -> None:
+    config = _project(tmp_path)
+    legacy = tmp_path / "episodic" / "stacked-pr-merge-base.md"
+    legacy.write_text(_legacy_reserved_specimen(), encoding="utf-8")
+    before = legacy.read_bytes()
+    present = correct(config, _replace(_explicit(), source_id="log", source_resource="Reserved source."))
+    with pytest.raises(CaptureUsage, match="reserved"):
+        correct(
+            config,
+            _replace(
+                _explicit(),
+                source_id="repeat-correction",
+                source_resource="The same correction repeated.",
+            ),
+        )
+
+    assert present.action == "present"
+    assert present.count == 1
+    assert legacy.read_bytes() == before
+    assert not (tmp_path / "episodic" / "stacked-pr-merge-base").exists()
+
+
 def test_bad_key_writes_nothing(tmp_path: Path) -> None:
     config = _project(tmp_path, seed=True)
     before = _snapshot(tmp_path)
@@ -485,6 +516,30 @@ def _okf(config: Path, bundle: str) -> subprocess.CompletedProcess[str]:
         capture_output=True,
         text=True,
     )
+
+
+def _legacy_reserved_specimen() -> str:
+    return """---
+type: correction
+title: Stacked pull request merge base
+description: A pull request merged into its parent branch after the parent landed never reaches main.
+key: stacked-pr-merge-base
+count: 1
+status: stable
+superseded_by: []
+sources:
+  - id: log
+    resource: "Reserved source."
+generated:
+  by: process:strata-capture
+  at: "2026-11-21T08:44:00Z"
+verified:
+  - by: human:fixture
+    at: "2026-11-21T08:44:00Z"
+---
+
+A pull request merged into its parent branch after the parent landed never reaches main. Check the base before merging.[^log]
+"""
 
 
 def _legacy_case_specimen() -> str:

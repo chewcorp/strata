@@ -286,6 +286,7 @@ def _apply(project: Path, root: Path, write: _Write) -> Recorded:
     existing = load_correction(root, write.key)
     if existing is not None and any(source.id == write.source.id for source in existing.sources):
         return _recorded("present", project, _present_path(root, write.key, write.source.id), existing)
+    _refuse_reserved_source(write.source.id)
     if existing is not None:
         _refuse_case_conflict(write.source.id, existing.sources)
         _migrate_legacy(root, write.key)
@@ -417,6 +418,8 @@ def _migrate_legacy(root: Path, key: str) -> None:
     if not legacy.is_file():
         return
     entry = _read_entry(legacy, key, source_id=None)
+    for source in entry.sources:
+        _refuse_reserved_source(source.id)
     _refuse_legacy_case_conflict(entry.sources)
     for source in entry.sources:
         destination = _occurrence_path(root, key, source.id)
@@ -445,6 +448,11 @@ def _present_path(root: Path, key: str, source_id: str) -> Path:
     if occurrence.is_file():
         return occurrence
     return root / f"{key}.md"
+
+
+def _refuse_reserved_source(source_id: str) -> None:
+    if source_id.casefold() in _RESERVED_KEYS:
+        raise CaptureUsage(f"source id {source_id!r} is reserved")
 
 
 def _refuse_case_conflict(source_id: str, sources: tuple[_Source, ...]) -> None:
