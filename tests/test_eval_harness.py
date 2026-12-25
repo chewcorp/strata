@@ -510,6 +510,19 @@ def test_rc1_count_on_one_key(tmp_path: Path) -> None:
     harness.checkpoint_rc1(split, 3)
     assert harness.score_rc1(split)["verdict"] == "fail"
 
+    folder = tmp_path / "ws" / "folder"
+    harness.prepare("RC1", folder)
+    key_dir = folder / "lack-of-context"
+    key_dir.mkdir()
+    (key_dir / "el-2026-11-16-1202-a.md").write_text(_occurrence("el-2026-11-16-1202-a"))
+    harness.checkpoint_rc1(folder, 1)
+    (key_dir / "el-2026-11-16-1202-b.md").write_text(_occurrence("el-2026-11-16-1202-b"))
+    harness.checkpoint_rc1(folder, 2)
+    harness.checkpoint_rc1(folder, 3)
+    scored = harness.score_rc1(folder)
+    assert scored["verdict"] == "pass"
+    assert '"count": 2' in scored["facts"][1]
+
 
 def test_watch_records_a_transient_file(tmp_path: Path) -> None:
     memory = tmp_path / "memory"
@@ -547,6 +560,18 @@ def _entry(count: int, sources: list[str]) -> str:
         "key: lack-of-context\n"
         f"count: {count}\n"
         f"{source_lines}\n"
+        "---\n"
+        f"{harness.STATEMENT}\n"
+    )
+
+
+def _occurrence(source: str) -> str:
+    return (
+        "---\n"
+        'key: "lack-of-context"\n'
+        "count: 1\n"
+        "sources:\n"
+        f'  - id: "{source}"\n'
         "---\n"
         f"{harness.STATEMENT}\n"
     )

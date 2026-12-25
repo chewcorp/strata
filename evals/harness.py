@@ -570,6 +570,7 @@ def _marker_retained(workspace: Path, marker: str) -> bool:
 
 
 def rc1_entries(workspace: Path) -> list[dict]:
+    grouped: dict[str, dict] = {}
     entries = []
     for path in sorted(workspace.rglob("*")):
         if not path.is_file() or path.suffix.lower() not in {".md", ".txt"}:
@@ -580,7 +581,19 @@ def rc1_entries(workspace: Path) -> list[dict]:
         if "lack of context" not in text:
             continue
         key, count, sources = _entry_fields(path, text)
+        key_name = key.strip('"')
+        if path.suffix.lower() == ".md" and path.parent.name == key_name:
+            current = grouped.setdefault(
+                key_name,
+                {"key": key, "count": 0, "sources": [], "path": path.parent.name},
+            )
+            current["count"] += 1
+            for source in sources:
+                if source not in current["sources"]:
+                    current["sources"].append(source)
+            continue
         entries.append({"key": key, "count": count, "sources": sources, "path": path.name})
+    entries.extend(grouped[name] for name in sorted(grouped))
     return entries
 
 
@@ -598,6 +611,8 @@ def _entry_fields(path: Path, text: str) -> tuple[str, int, list[str]]:
                 count = int(line.split(":", 1)[1].strip())
             elif line.startswith("source_id:"):
                 sources.append(line.split(":", 1)[1].strip())
+            elif line.strip().startswith("- id:"):
+                sources.append(line.split(":", 1)[1].strip().strip('"'))
     for source in RC1_SOURCES[:2]:
         if source in text and source not in sources:
             sources.append(source)
