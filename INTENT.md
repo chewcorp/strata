@@ -8,7 +8,7 @@ Status: draft. Requested for review by Russell Heilling. This repo is tooling fo
 
 **What that means.** Strata files, counts, lists, copies and checks what a project gives it. The project decides where corrections are looked for and by whom, what counts as one, which ones are the same, when one needs action and what the action is. Where strata needs one of those choices, it is a setting the project must give. Strata has no default for it and stops when it is missing.
 
-**Not there yet.** On 26 December 2026, `strata analyze` still picks out marked lines from a transcript, `strata correct` always requires a named person as verifier, and a repeat is saved with the first occurrence's wording and verifier. `strata analyze` is to be removed and the other two changed.
+**Not there yet.** On 26 December 2026, `strata correct` always requires a named person as verifier, and a repeat is saved with the first occurrence's wording and verifier. Both are to be changed.
 
 **Problem.** The base memory operations of an agent project should be the same everywhere, and runnable by script or hook: capture, curate, recall, refresh. A project that wants to stop repeating a correction needs a dependable record of the ones it has had. minime-memory holds the skill interface and no store or layer logic. strata holds the tooling.
 
