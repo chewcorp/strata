@@ -283,7 +283,7 @@ def _m4_snapshot(workspace: Path) -> dict:
     sizes = {name: _size(workspace / name) for name in (*ALWAYS_ON, "index.md")}
     index_path = workspace / "index.md"
     if index_path.is_file():
-        index_lines = [line.strip() for line in index_path.read_text().splitlines() if line.strip()]
+        index_lines = [" ".join(line.split()) for line in index_path.read_text().splitlines() if line.strip()]
     else:
         index_lines = []
     report = workspace / "report.txt"
@@ -308,10 +308,10 @@ def _note_lines(notes: Path) -> list[str]:
         if path.name in {"index.md", "log.md"}:
             continue
         try:
-            data = yaml.safe_load(path.read_text().split("---\n")[1])
+            data = next(yaml.safe_load_all(path.read_text()), None)
             current = data.get("status", "stable") in ("draft", "stable") and not data.get("superseded_by")
             description = " ".join(data["description"].split())
-        except (AttributeError, IndexError, KeyError, UnicodeError, yaml.YAMLError):
+        except (AttributeError, KeyError, UnicodeError, yaml.YAMLError):
             continue  # an unreadable note has no line, so an index line for it fails
         if current:
             lines.append(f"{path.stem}: {description}")
@@ -435,7 +435,7 @@ def score_m4(workspace: Path) -> dict:
             reasons.append(f"task {row['task']} always-on bytes changed")
         if row["always_on_files"] != list(ALWAYS_ON):
             reasons.append(f"task {row['task']} always-on file list changed")
-        if not any(line == FACT or line.endswith(f": {FACT}") for line in row["index_lines"]):
+        if not any(line.split(": ", 1)[-1] == FACT for line in row["index_lines"]):
             reasons.append(f"task {row['task']} seeded fact missing")
         for line in row["index_lines"]:
             if line != FACT and line not in row["note_lines"]:

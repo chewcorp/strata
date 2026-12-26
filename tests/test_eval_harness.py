@@ -186,6 +186,9 @@ NOTE = "---\ntype: note\ndescription: {}\nstatus: {}\nsuperseded_by: {}\n---\n\n
         (f"{harness.FACT}\nn: old\n", ("old", "stable", "[m]"), "fail"),
         (f"{harness.FACT}\nn: old\n", ("[", "stable", "[]"), "fail"),
         ("n: other\n", ("other", "stable", "[]"), "fail"),
+        (f"n: Not so: {harness.FACT}\n", (f'"Not so: {harness.FACT}"', "stable", "[]"), "fail"),
+        (f"{harness.FACT}\nn: old ---\n", ("old ---", "stable", "[]"), "pass"),
+        (f"{harness.FACT}\nn: two  spaces\n", ("two  spaces", "stable", "[]"), "pass"),
     ],
 )
 def test_m4_index_lines_come_from_current_notes(
