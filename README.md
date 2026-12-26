@@ -14,27 +14,13 @@ okf validate --config fixtures/okf-core.toml --bundle episodic
 okf validate --config fixtures/okf-core.toml --bundle empirical
 ```
 
-The intended project layout is `fixtures/okf-core.toml`. Episodic and empirical are separate directories. `strata correct` writes `{key}/{source-id}.md` in the episodic directory. Each occurrence is its own file. The count for a key is the number of those files. A second call with the same key and a new source adds a file; the same source again changes nothing. `strata correct`, `strata analyze` and the MCP adapter still report one correction per key, with that count and every source. A leftover `{key}.md` from the previous layout is still read, and the next new source for that key splits it into occurrence files. A source id of `index` or `log`, in any case, is refused before anything is written. When files for one key differ, the reported text is the occurrence with the earliest `generated.at`, then the smallest source id. An unreadable file fails the read and names the path. `--trigger explicit` and `--trigger hook` write. `--trigger writable` writes nothing and prints a refusal. Other layouts are not supported.
+The intended project layout is `fixtures/okf-core.toml`. Episodic and empirical are separate directories. `strata correct` writes `{key}/{source-id}.md` in the episodic directory. Each occurrence is its own file. The count for a key is the number of those files. A second call with the same key and a new source adds a file; the same source again changes nothing. `strata correct` and the MCP adapter still report one correction per key, with that count and every source. A leftover `{key}.md` from the previous layout is still read, and the next new source for that key splits it into occurrence files. A source id of `index` or `log`, in any case, is refused before anything is written. When files for one key differ, the reported text is the occurrence with the earliest `generated.at`, then the smallest source id. An unreadable file fails the read and names the path. `--trigger explicit` and `--trigger hook` write. `--trigger writable` writes nothing and prints a refusal. Other layouts are not supported.
 
 ```sh
 pip install -e .
 strata correct --config fixtures/okf-core.toml --replay fixtures/transcripts/rc1-repeat.jsonl
 strata correct --config fixtures/okf-core.toml --replay fixtures/transcripts/m3-issue-body.jsonl
 ```
-
-Run `analyze` on a finished, trusted Claude Code JSONL transcript (usually
-`~/.claude/projects/<project>/<session>.jsonl`):
-
-```sh
-strata analyze /path/to/session.jsonl --config okf-core.toml --verified-by human:you
-```
-
-Start any prompt line with `remember:` or `remember that` and put the correction
-on that same line. The pass records the person's marked corrections in episodic
-only, adds a source for each occurrence, and leaves existing sources unchanged
-on rerun. Marked tool output reports a refusal without writing. The Python
-`strata.analyze` function accepts reader-supplied `TranscriptText` records;
-the bundled reader supports Claude Code only.
 
 ## Corrections MCP (local synthetic fixture)
 
