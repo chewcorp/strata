@@ -131,6 +131,7 @@ class _Layers:
     episodic: Path | None
     empirical: Path | None
     gold: Path | None
+    verifier_required: bool | None
 
 
 def call_from_mapping(data: Mapping[str, Any]) -> CaptureCall:
@@ -167,7 +168,12 @@ def correct(config_path: str | Path, call: CaptureCall) -> Recorded | Refused:
     root = _write_root(layers, call.bundle)
     if isinstance(root, Refused):
         return root
-    write = _admit(call)
+    if layers.verifier_required is None:
+        raise CaptureUsage(
+            'okf-core.toml must say whether a correction needs a verifier: list "verified" under '
+            "[profiles.episodic] in required_frontmatter (needed) or optional_frontmatter (not needed)"
+        )
+    write = _admit(call, layers.verifier_required)
     return _apply(layers.project, root, write)
 
 
@@ -195,10 +201,10 @@ def load_correction(root: Path, key: str) -> _Entry | None:
     """Return one correction for ``key``, with count taken from its files."""
     if key in _RESERVED_KEYS or _KEY.fullmatch(key) is None:
         return None
-    occurrences = _occurrences(root, key)
-    if not occurrences:
+    ranked = _ranked(root, key)
+    if not ranked:
         return None
-    return _combine(key, occurrences)
+    return _combine(key, ranked)
 
 
 def list_corrections(root: Path) -> list[_Entry]:
@@ -225,7 +231,20 @@ def _layers(config_path: str | Path) -> _Layers:
         roots[name] = _root_under(project, spec.get("bundle_root")) if matches else None
     gold = bundles.get("gold")
     roots["gold"] = _root_under(project, gold.get("bundle_root")) if isinstance(gold, dict) else None
-    return _Layers(project=project, **roots)
+    return _Layers(project=project, verifier_required=_verifier_required(data), **roots)
+
+
+def _verifier_required(data: dict[str, Any]) -> bool | None:
+    """Read the project's choice from the field lists okf validates against."""
+    profiles = data.get("profiles")
+    profile = profiles.get("episodic") if isinstance(profiles, dict) else None
+    if not isinstance(profile, dict):
+        return None
+    for name, required in (("required_frontmatter", True), ("optional_frontmatter", False)):
+        fields = profile.get(name)
+        if isinstance(fields, list) and "verified" in fields:
+            return required
+    return None
 
 
 def _root_under(project: Path, raw: object) -> Path | None:
@@ -247,12 +266,12 @@ def _write_root(layers: _Layers, bundle: str) -> Path | Refused:
     return root
 
 
-def _admit(call: CaptureCall) -> _Write:
+def _admit(call: CaptureCall, verifier_required: bool) -> _Write:
     if call.key in _RESERVED_KEYS or _KEY.fullmatch(call.key) is None:
         raise CaptureUsage("key must be a lowercase slug inside the episodic bundle")
     if _SOURCE_ID.fullmatch(call.source_id) is None:
         raise CaptureUsage("source id must be a footnote slug")
-    if _HUMAN.fullmatch(call.verified_by) is None:
+    if (call.verified_by or verifier_required) and _HUMAN.fullmatch(call.verified_by) is None:
         raise CaptureUsage("verified_by must name a person, as human:<id>")
     for name, value in (
         ("title", call.title),
@@ -295,31 +314,21 @@ def _apply(project: Path, root: Path, write: _Write) -> Recorded:
     if existing is not None:
         _refuse_case_conflict(write.source.id, existing.sources)
         _migrate_legacy(root, write.key)
-        entry = _Entry(
-            key=existing.key,
-            title=existing.title,
-            description=existing.description,
-            statement=existing.statement,
-            sources=(write.source,),
-            generated_at=write.at,
-            verified=existing.verified,
-            extras={},
-        )
-    else:
-        entry = _Entry(
-            key=write.key,
-            title=write.title,
-            description=write.description,
-            statement=write.statement,
-            sources=(write.source,),
-            generated_at=write.at,
-            verified=(_Verified(write.verified_by, write.at),),
-            extras={},
-        )
+    entry = _Entry(
+        key=write.key,
+        title=write.title,
+        description=write.description,
+        statement=write.statement,
+        sources=(write.source,),
+        generated_at=write.at,
+        verified=(_Verified(write.verified_by, write.at),) if write.verified_by else (),
+        extras={},
+    )
     if write.invoked_by:
-        entry.extras["invocations"] = {
-            write.source.id: {"by": write.invoked_by, "verified_by": write.verified_by},
-        }
+        invocation = {"by": write.invoked_by}
+        if write.verified_by:
+            invocation["verified_by"] = write.verified_by
+        entry.extras["invocations"] = {write.source.id: invocation}
     _atomic_write(destination, _render(entry))
     recorded = load_correction(root, write.key)
     if recorded is None:
@@ -383,8 +392,11 @@ def _read_entry(path: Path, key: str, source_id: str | None) -> _Entry:
     return entry
 
 
-def _combine(key: str, occurrences: list[_Entry]) -> _Entry:
-    ranked = sorted(occurrences, key=lambda entry: (entry.generated_at, _first_source(entry)))
+def _ranked(root: Path, key: str) -> list[_Entry]:
+    return sorted(_occurrences(root, key), key=lambda entry: (entry.generated_at, _first_source(entry)))
+
+
+def _combine(key: str, ranked: list[_Entry]) -> _Entry:
     chosen = ranked[0]
     sources: list[_Source] = []
     seen: set[str] = set()
@@ -557,6 +569,8 @@ def _sources(value: object) -> tuple[_Source, ...]:
 
 
 def _verified(value: object) -> tuple[_Verified, ...]:
+    if value is None:
+        return ()
     items = [value] if isinstance(value, dict) else value
     if not isinstance(items, list) or not items:
         raise CaptureUsage("episodic entry verified list is missing")
@@ -610,7 +624,8 @@ def _render(entry: _Entry) -> str:
     lines.append("generated:")
     lines.append(f"  by: {GENERATED_BY}")
     lines.append(f"  at: {_quote(entry.generated_at)}")
-    lines.append("verified:")
+    if entry.verified:
+        lines.append("verified:")
     for item in entry.verified:
         lines.append(f"  - by: {_quote(item.by)}")
         lines.append(f"    at: {_quote(item.at)}")

@@ -14,7 +14,9 @@ okf validate --config fixtures/okf-core.toml --bundle episodic
 okf validate --config fixtures/okf-core.toml --bundle empirical
 ```
 
-The intended project layout is `fixtures/okf-core.toml`. Episodic and empirical are separate directories. `strata correct` writes `{key}/{source-id}.md` in the episodic directory. Each occurrence is its own file. The count for a key is the number of those files. A second call with the same key and a new source adds a file; the same source again changes nothing. `strata correct`, `strata analyze` and the MCP adapter still report one correction per key, with that count and every source. A leftover `{key}.md` from the previous layout is still read, and the next new source for that key splits it into occurrence files. A source id of `index` or `log`, in any case, is refused before anything is written. When files for one key differ, the reported text is the occurrence with the earliest `generated.at`, then the smallest source id. An unreadable file fails the read and names the path. `--trigger explicit` and `--trigger hook` write. `--trigger writable` writes nothing and prints a refusal. Other layouts are not supported.
+The intended project layout is `fixtures/okf-core.toml`. Episodic and empirical are separate directories. `strata correct` writes `{key}/{source-id}.md` in the episodic directory. Each occurrence is its own file, with the title, description, statement and verifier it was recorded with. The count for a key is the number of those files. A second call with the same key and a new source adds a file; the same source again changes nothing. `strata correct` and the MCP adapter still report one correction per key, with that count and every source. A leftover `{key}.md` from the previous layout is still read, and the next new source for that key splits it into occurrence files. A source id of `index` or `log`, in any case, is refused before anything is written. When files for one key differ, the reported text and verifier are those of the occurrence with the earliest `generated.at`, then the smallest source id. An unreadable file fails the read and names the path. `--trigger explicit` and `--trigger hook` write. `--trigger writable` writes nothing and prints a refusal. Other layouts are not supported.
+
+The project decides whether a correction needs a named person as verifier. List `verified` under `[profiles.episodic]` in `okf-core.toml`: in `required_frontmatter` if it is needed, or in `optional_frontmatter` if it isn't. `okf validate` reads the same lists. There is no default: if `verified` is in neither, `strata correct` stops and writes nothing. A verifier that is given is always recorded, and a correction without one has no `verified` field.
 
 ```sh
 pip install -e .
@@ -22,46 +24,43 @@ strata correct --config fixtures/okf-core.toml --replay fixtures/transcripts/rc1
 strata correct --config fixtures/okf-core.toml --replay fixtures/transcripts/m3-issue-body.jsonl
 ```
 
-Run `analyze` on a finished, trusted Claude Code JSONL transcript (usually
-`~/.claude/projects/<project>/<session>.jsonl`):
+## List corrections and copy them into notes
+
+`strata curate` lists every correction and writes nothing:
 
 ```sh
-strata analyze /path/to/session.jsonl --config okf-core.toml --verified-by human:you
+strata curate --config okf-core.toml
 ```
 
-Start any prompt line with `remember:` or `remember that` and put the correction
-on that same line. The pass records the person's marked corrections in episodic
-only, adds a source for each occurrence, and leaves existing sources unchanged
-on rerun. Marked tool output reports a refusal without writing. The Python
-`strata.analyze` function accepts reader-supplied `TranscriptText` records;
-the bundled reader supports Claude Code only.
+Each line has the key, its count and the empirical note that cites it, if there is
+one. `new since note` is how many occurrences the citing notes don't list.
+Strata has no model. It counts by key, so the same correction under two keys is
+counted separately, and whether a repeat needs a note, a check or nothing is the
+project's decision.
 
-## Curate repeated corrections
-
-`strata curate` copies each correction whose count is 2 or more, and that no
-empirical note already cites, into a note for you to review:
+To copy corrections into notes, name them, or give the count to copy from:
 
 ```sh
-strata curate --config okf-core.toml --out proposal
+strata curate --config okf-core.toml --out copies --key check-the-label
+strata curate --config okf-core.toml --out copies --from-count 3
 ```
 
-Strata has no model, so it writes no wording of its own: the note holds the text as
-it was recorded, and any rewording is up to you or your agent. It counts repeats
-by key, so the same correction under two keys is counted separately.
+This writes `copies/{key}.md`, whether or not a note already cites the key.
+If the empirical bundle has a file with that name, the copy gets a `-correction`
+suffix. `--out` must be new or empty, and outside the episodic, empirical and
+gold bundles. Adding a copy to the empirical bundle is up to the project.
 
-It writes `proposal/{key}.md` and never writes to the live bundles. Copy the
-notes into the empirical bundle in a pull request; merging it is the approval.
-If the empirical bundle already has a file with that name, the proposal gets a
-`-correction` suffix. `--out` must be new or empty, and outside the
-episodic, empirical and gold bundles.
+A copy holds each occurrence's statement, title, description and source as
+recorded. It has no `verified` stamp, because that stamp is about the correction
+and not the note. List `verified` in `optional_frontmatter` under
+`[profiles.empirical]`, as the fixture config does, if notes may go without one.
 
-Each note copies the reported text, sources and stamps. Each copied source also
-gets `occurrence: episodic/{key}/{source-id}`, and one more source is added with
-`resource: episodic/{key}`. Keep that source and every `occurrence` when you edit
-or merge notes: the next run uses them to skip a promoted correction and to report
-it as `repeated after promotion` once it has an occurrence the note doesn't list. Leave a promoted correction in episodic as it is, because `strata correct`
-refuses a repeat of a superseded one. A proposal you turn down is proposed again
-on the next run. Scheduling the run and opening the pull request are up to you.
+A note cites a correction with a source whose `resource` is `episodic/{key}`.
+A copy has that source, and an `occurrence: episodic/{key}/{source-id}` on each
+of the others. Keep both when you edit or merge copies. In a note written by hand,
+source ids without `occurrence` are matched by id, and citing one occurrence's
+file doesn't count as citing the correction. Leave a correction that has a note
+as it is in episodic, because `strata correct` refuses a repeat of a superseded one.
 
 ## Corrections MCP (local synthetic fixture)
 
@@ -78,7 +77,7 @@ Connect an MCP client to `http://127.0.0.1:8080/mcp` with an
 Both seats can call `corrections_list` (no arguments) and `corrections_get`
 (`key`). Only a writer can call `corrections_record` (`key`, `source_id`).
 The server policy binds each approved source to its correction text, resource,
-and human verifier; the authenticated seat is recorded separately as invocation
+and human verifier if it has one; the authenticated seat is recorded separately as invocation
 audit in the optional episodic `invocations` field. Retrying the same key and
 source changes nothing. A distinct source adds a file and increments the count
 without replacing the original text. List and get still return one correction
