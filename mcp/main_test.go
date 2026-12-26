@@ -140,6 +140,11 @@ func TestCorrectionsRegister(t *testing.T) {
 		t.Fatalf("concurrent calls changed text/provenance or lost a source: %+v", merged)
 	}
 	for _, id := range ids {
+		file := string(read(t, filepath.Join(dir, "episodic", fixtureKey, id+".md")))
+		if want := config.Sources[id]; !strings.Contains(file, want.Title) || !strings.Contains(file, want.Statement) ||
+			!strings.Contains(file, "verified:\n  - by: \""+want.VerifiedBy+"\"") {
+			t.Fatalf("source %s lost its own words or verifier:\n%s", id, file)
+		}
 		got := merged.Invocations[id]
 		if got.By != config.Seats[writerToken].ID || got.VerifiedBy != config.Sources[id].VerifiedBy {
 			t.Fatalf("source %s invocation: %+v", id, got)
@@ -151,6 +156,53 @@ func TestCorrectionsRegister(t *testing.T) {
 		t.Fatalf("okf validate: %v\n%s", err, out)
 	}
 	t.Log(strings.TrimSpace(string(out)))
+}
+
+func TestVerifierSetting(t *testing.T) {
+	source := approvedSource{Key: fixtureKey, Title: "T", Description: "D", Statement: "S", SourceResource: "R"}
+	config := policy{
+		Seats:   map[string]seat{writerToken: {ID: "seat:fixture-writer", Role: "writer"}},
+		Sources: map[string]approvedSource{"A": source},
+	}
+	for name, edit := range map[string]func(string) string{
+		"required": func(text string) string { return text },
+		"optional": func(text string) string {
+			text = strings.Replace(text, "  \"verified\",\n", "", 1)
+			return strings.Replace(text, `["invocations"]`, `["invocations", "verified"]`, 1)
+		},
+		"missing": func(text string) string { return strings.Replace(text, "  \"verified\",\n", "", 1) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			defer cancel()
+			dir := t.TempDir()
+			store := seedStore(t, dir)
+			if err := os.WriteFile(store, []byte(edit(string(read(t, store)))), 0600); err != nil {
+				t.Fatal(err)
+			}
+			before := snapshot(t, dir)
+			s := httptest.NewServer(newHandler(store, "python3", config))
+			t.Cleanup(s.Close)
+			result, err := connect(t, ctx, s.URL, writerToken).CallTool(ctx, &mcp.CallToolParams{
+				Name: "corrections_record", Arguments: recordInput{Key: fixtureKey, SourceID: "A"},
+			})
+			if name != "optional" {
+				checkRefusal(t, result, err, "refused")
+				if !maps.Equal(snapshot(t, dir), before) {
+					t.Fatal("a refused call changed the store")
+				}
+				return
+			}
+			checkRecord(t, result, err, "written", 1)
+			if file := read(t, filepath.Join(dir, "episodic", fixtureKey, "A.md")); bytes.Contains(file, []byte("verified")) {
+				t.Fatalf("a correction without a verifier has a stamp:\n%s", file)
+			}
+			out, err := exec.CommandContext(ctx, "okf", "validate", "--config", store, "--bundle", "episodic").CombinedOutput()
+			if err != nil || !bytes.Contains(out, []byte("0 errors, 0 warnings")) {
+				t.Fatalf("okf validate: %v\n%s", err, out)
+			}
+		})
+	}
 }
 
 type entry struct {
