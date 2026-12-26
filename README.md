@@ -82,7 +82,8 @@ and not the note. List `verified` in `optional_frontmatter` under
 
 A note cites a correction with a source whose `resource` is `episodic/{key}`.
 A copy has that source, and an `occurrence: episodic/{key}/{source-id}` on each
-of the others. Keep both when you edit or merge copies. In a note written by hand,
+of the others. Keep both when you edit or merge copies. A note with a
+`superseded_by` entry no longer counts. In a note written by hand,
 source ids without `occurrence` are matched by id, and citing one occurrence's
 file doesn't count as citing the correction. Leave a correction that has a note
 as it is in episodic, because `strata correct` refuses a repeat of a superseded one.
