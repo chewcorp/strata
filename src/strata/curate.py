@@ -1,9 +1,10 @@
-"""Propose an empirical note for each correction made twice.
+"""Copy each correction made twice into an empirical note for review.
 
+The recorded text is copied as it is; nothing here writes or judges wording.
 Reads the live episodic and empirical bundles and writes only to the output
-directory the caller names. Merging the proposal is the approval. A promoted
-note cites ``episodic/<key>`` as a source, which is how a later run knows the
-correction is already promoted.
+directory the caller names. Merging the copies is the approval. A promoted note
+cites ``episodic/<key>``, and each copied source names its own record in
+``occurrence``, which is how a later run knows what is already promoted.
 """
 
 from __future__ import annotations
@@ -30,7 +31,7 @@ PROMOTE_AT = 2
 
 @dataclass(frozen=True)
 class Curated:
-    """One reported key. ``new`` counts sources the promoted note does not list."""
+    """One reported key. ``new`` counts occurrences the promoted note does not list."""
 
     action: str
     key: str
@@ -40,7 +41,7 @@ class Curated:
 
 
 def curate(config_path: str | Path, out: str | Path) -> list[Curated]:
-    """Write proposed notes to ``out``. The live bundles are only read."""
+    """Copy repeated corrections to ``out`` as proposed notes. The live bundles are only read."""
     layers = _layers(config_path)
     if layers.episodic is None or layers.empirical is None:
         raise CaptureUsage("curate needs an episodic and an empirical bundle in okf-core.toml")
@@ -93,7 +94,7 @@ def format_curation(results: list[Curated]) -> str:
 
 
 def _promoted(root: Path) -> dict[str, tuple[Path, set[str]]]:
-    """Map each cited episodic key to a note citing it and the source ids listed there."""
+    """Map each cited episodic key to a note citing it and the occurrences listed there."""
     found: dict[str, tuple[Path, set[str]]] = {}
     for path in sorted(root.rglob("*.md")):
         if path.stem in _RESERVED_KEYS:
@@ -104,12 +105,13 @@ def _promoted(root: Path) -> dict[str, tuple[Path, set[str]]]:
         except (CaptureUsage, OSError, UnicodeError, yaml.YAMLError, AttributeError) as exc:
             raise CaptureUsage(f"{path}: empirical note frontmatter is not readable") from exc
         cited = [item for item in sources if isinstance(item, dict)] if isinstance(sources, list) else []
-        ids = {str(source.get("id")) for source in cited}
         for source in cited:
-            resource = str(source.get("resource"))
-            if resource.startswith("episodic/"):
-                _first, known = found.setdefault(resource.removeprefix("episodic/"), (path, set()))
-                known |= ids
+            # A copied source's resource is free text, so its occurrence is read instead.
+            address = str(source.get("occurrence", source.get("resource")))
+            if address.startswith("episodic/"):
+                key, _slash, source_id = address.removeprefix("episodic/").partition("/")
+                _first, known = found.setdefault(key, (path, set()))
+                known.add(source_id)
     return found
 
 
@@ -121,7 +123,8 @@ def _unused(name: str, taken: set[str]) -> str:
 
 def _render_note(entry: _Entry) -> str:
     cited = _unused(entry.key, {source.id.casefold() for source in entry.sources})
-    sources = (*entry.sources, _Source(cited, f"episodic/{entry.key}"))
+    address = f"episodic/{entry.key}"
+    marker = _Source(cited, address)
     front = yaml.safe_dump(
         {
             "type": "note",
@@ -129,11 +132,14 @@ def _render_note(entry: _Entry) -> str:
             "description": entry.description,
             "status": "stable",
             "superseded_by": [],
-            "sources": [asdict(source) for source in sources],
+            "sources": [
+                *({**asdict(source), "occurrence": f"{address}/{source.id}"} for source in entry.sources),
+                asdict(marker),
+            ],
             "generated": {"by": GENERATED_BY, "at": entry.generated_at},
             "verified": [asdict(item) for item in entry.verified],
         },
         sort_keys=False,
         allow_unicode=True,
     )
-    return f"---\n{front}---\n\n{entry.statement}{_citations(sources)}\n"
+    return f"---\n{front}---\n\n{entry.statement}{_citations((*entry.sources, marker))}\n"

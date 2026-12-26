@@ -38,12 +38,16 @@ the bundled reader supports Claude Code only.
 
 ## Curate repeated corrections
 
-`strata curate` proposes an empirical note for each correction whose count is 2
-or more and that no empirical note already cites:
+`strata curate` copies each correction whose count is 2 or more, and that no
+empirical note already cites, into a note for you to review:
 
 ```sh
 strata curate --config okf-core.toml --out proposal
 ```
+
+Strata has no model, so it writes no wording of its own: the note holds the text as
+it was recorded, and any rewording is up to you or your agent. It counts repeats
+by key, so the same correction under two keys is counted separately.
 
 It writes `proposal/{key}.md` and never writes to the live bundles. Copy the
 notes into the empirical bundle in a pull request; merging it is the approval.
@@ -51,11 +55,11 @@ If the empirical bundle already has a file with that name, the proposal gets a
 `-correction` suffix. `--out` must be new or empty, and outside the
 episodic, empirical and gold bundles.
 
-Each note copies the reported text, sources and stamps, and adds one source with
-`resource: episodic/{key}`. Keep that source and the copied source ids when you
-edit or merge notes: the next run uses them to skip a promoted correction and to
-report it as `repeated after promotion` once it has a source the note doesn't
-list. Leave a promoted correction in episodic as it is, because `strata correct`
+Each note copies the reported text, sources and stamps. Each copied source also
+gets `occurrence: episodic/{key}/{source-id}`, and one more source is added with
+`resource: episodic/{key}`. Keep that source and every `occurrence` when you edit
+or merge notes: the next run uses them to skip a promoted correction and to report
+it as `repeated after promotion` once it has an occurrence the note doesn't list. Leave a promoted correction in episodic as it is, because `strata correct`
 refuses a repeat of a superseded one. A proposal you turn down is proposed again
 on the next run. Scheduling the run and opening the pull request are up to you.
 
