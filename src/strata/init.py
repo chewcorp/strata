@@ -1,7 +1,8 @@
 """Add the episodic, empirical and gold bundles to a project's okf-core.toml.
 
 Missing tables are appended to the end of the file, so what is already there
-stays byte for byte. Everything is checked before anything is written.
+stays byte for byte. Everything is checked before anything is written. Whether
+``verified`` is needed is the project's choice, so the profiles leave it out.
 """
 
 from __future__ import annotations
@@ -9,7 +10,7 @@ from __future__ import annotations
 import tomllib
 from pathlib import Path
 
-from strata.capture import CaptureUsage, _layers_from, _root_under
+from strata.capture import CaptureUsage, _layers_from, _root_under, _verifier_required
 
 # Gold is written upstream, so its profile asks for nothing beyond okf's own checks.
 _PROFILES = {
@@ -18,7 +19,6 @@ optional_frontmatter = ["invocations"]
 required_frontmatter = [
   "sources",
   "generated",
-  "verified",
   "status",
   "superseded_by",
   "count",
@@ -29,7 +29,6 @@ required_frontmatter = [
 required_frontmatter = [
   "sources",
   "generated",
-  "verified",
   "status",
   "superseded_by",
 ]
@@ -88,4 +87,15 @@ def init(config_path: str | Path) -> list[str]:
             handle.write(added)
     return [f"added: [{table}]" for table in tables] + [
         f"created: {root.relative_to(project).as_posix()}/" for root in folders
+    ]
+
+
+def unset(config_path: str | Path) -> list[str]:
+    """Return one line per setting the project still has to choose."""
+    data = tomllib.loads(Path(config_path).read_text(encoding="utf-8"))
+    return [
+        f'still to choose: whether {what} needs a verifier. Add "verified" to required_frontmatter '
+        f"(needed) or optional_frontmatter (not needed) under [profiles.{name}]"
+        for name, what in (("episodic", "a correction"), ("empirical", "an empirical note"))
+        if _verifier_required(data, name) is None
     ]

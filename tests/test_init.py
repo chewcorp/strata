@@ -10,7 +10,7 @@ import pytest
 
 from strata.capture import CaptureUsage
 from strata.init import init
-from test_capture import FIXTURES, _cli, _okf, _snapshot
+from test_capture import FIXTURES, RC1, _cli, _okf, _snapshot
 
 LAYERS = ("episodic", "empirical", "gold")
 
@@ -24,15 +24,26 @@ def test_fresh_project_validates_and_a_second_run_changes_nothing(tmp_path: Path
     assert [name for name in LAYERS if f"init: created: {name}/\n" in first.stdout] == list(LAYERS)
     written = tomllib.loads(config.read_text(encoding="utf-8"))
     intended = tomllib.loads((FIXTURES / "okf-core.toml").read_text(encoding="utf-8"))
-    for table in ("profiles", "bundles"):
-        assert {**written[table], **intended[table]} == written[table]
+    assert {**written["bundles"], **intended["bundles"]} == written["bundles"]
+    for name in LAYERS:
+        assert "0 errors, 0 warnings" in _okf(config, name).stderr
+    assert "verified" not in config.read_text(encoding="utf-8")
+    for name in ("episodic", "empirical"):
+        assert first.stdout.count(f"under [profiles.{name}]\n") == 1
+    before = _snapshot(tmp_path)
+    second = _cli("init", "--config", str(config))
+    assert second.stdout.startswith("init: no changes\ninit: still to choose: ")
+    assert _snapshot(tmp_path) == before
+
+    stopped = _cli("correct", "--config", str(config), "--replay", str(RC1))
+    assert stopped.returncode == 2 and "[profiles.episodic]" in stopped.stderr
+    text = config.read_text(encoding="utf-8").replace('  "generated",\n', '  "generated",\n  "verified",\n')
+    config.write_text(text, encoding="utf-8")
     for name in LAYERS:
         shutil.copytree(FIXTURES / name, tmp_path / name, dirs_exist_ok=True)
         assert "0 errors, 0 warnings" in _okf(config, name).stderr
-    before = _snapshot(tmp_path)
-    second = _cli("init", "--config", str(config))
-    assert second.stdout == "init: no changes\n"
-    assert _snapshot(tmp_path) == before
+    assert _cli("init", "--config", str(config)).stdout == "init: no changes\n"
+    assert config.read_text(encoding="utf-8") == text
 
 
 @pytest.mark.parametrize("ending", ["\n", "", "\r\n"])

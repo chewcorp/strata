@@ -1,4 +1,4 @@
-<!-- kitchen-cook-block v19 (source: chewcorp/kitchen docs/cook-block.md; copy verbatim) -->
+<!-- kitchen-cook-block v20 (source: chewcorp/kitchen docs/cook-block.md; copy verbatim) -->
 
 ## Cook rules
 
@@ -57,6 +57,12 @@
   that it is real. Fix a real one, with a test if the fix needs one. If you
   can't tell, leave it for the rail's ruling. The held reply after the bot cap
   needs no check.
+- Fix a finding you confirmed in the push that answers its round. If that round is
+  still open when your turn ends, come back when it closes. If the finding arrives
+  after that push, fix it in the push that answers the next round. Calling it
+  optional, or saving a CI run, is no reason to leave it: an open thread blocks
+  the merge. Leave one open only when another rule here or a ruling tells you to,
+  and then your reply hands it to the rail.
 - Before fixing a finding, post one observable example of the supported
   behaviour in the PR. Replay the whole path with existing tests or fixtures:
   the failing case and one adjacent behaviour that must still work. When the

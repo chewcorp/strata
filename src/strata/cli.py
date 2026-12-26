@@ -7,11 +7,9 @@ import json
 import sys
 from pathlib import Path
 
-from strata.analyze import analyze
 from strata.capture import CaptureUsage, call_from_mapping, correct, format_report
-from strata.claude_code import read_transcript
-from strata.curate import curate, format_curation
-from strata.init import init
+from strata.curate import curate, format_listing
+from strata.init import init, unset
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -30,32 +28,23 @@ def main(argv: list[str] | None = None) -> int:
     correct_parser.add_argument("--source-resource", default="")
     correct_parser.add_argument("--verified-by", default="")
     correct_parser.add_argument("--at", default="")
-    analyze_parser = sub.add_parser("analyze", help="find corrections in a finished Claude Code transcript")
-    analyze_parser.add_argument("transcript", type=Path)
-    analyze_parser.add_argument("--config", required=True, type=Path)
-    analyze_parser.add_argument(
-        "--verified-by", required=True, help="person who verified the correction, human:<id>"
-    )
-    curate_parser = sub.add_parser("curate", help="copy repeated corrections into empirical notes for review")
+    curate_parser = sub.add_parser("curate", help="list corrections, and copy the ones you pick into notes")
     curate_parser.add_argument("--config", required=True, type=Path)
-    curate_parser.add_argument(
-        "--out", required=True, type=Path, help="new or empty directory for the copied notes"
-    )
+    curate_parser.add_argument("--out", type=Path, help="new or empty directory for the copies")
+    chosen = curate_parser.add_mutually_exclusive_group()
+    chosen.add_argument("--key", action="append", default=[], help="copy this correction (repeatable)")
+    chosen.add_argument("--from-count", type=int, help="copy corrections with at least this count")
     init_parser = sub.add_parser("init", help="add the three bundles to a project's okf-core.toml")
     init_parser.add_argument("--config", type=Path, default=Path("okf-core.toml"))
     args = parser.parse_args(argv)
     try:
         if args.command == "init":
-            sys.stdout.write("".join(f"init: {line}\n" for line in init(args.config) or ["no changes"]))
+            lines = (init(args.config) or ["no changes"]) + unset(args.config)
+            sys.stdout.write("".join(f"init: {line}\n" for line in lines))
             return 0
         if args.command == "curate":
-            sys.stdout.write(format_curation(curate(args.config, args.out)))
-            return 0
-        if args.command == "analyze":
-            results = analyze(
-                args.config, read_transcript(args.transcript), verified_by=args.verified_by
-            )
-            sys.stdout.write("".join(map(format_report, results)) or "analyze: no corrections\n")
+            results = curate(args.config, out=args.out, keys=args.key, from_count=args.from_count)
+            sys.stdout.write(format_listing(results))
             return 0
         if args.replay is not None:
             if args.key is not None or args.trigger is not None:

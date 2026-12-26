@@ -1,100 +1,115 @@
-"""Copy each correction made twice into an empirical note for review.
+"""List each correction with its count, and copy the ones a project picks into notes.
 
-The recorded text is copied as it is; nothing here writes or judges wording.
-Reads the live episodic and empirical bundles and writes only to the output
-directory the caller names. Merging the copies is the approval. A promoted note
-cites ``episodic/<key>``, and each copied source names its own record in
-``occurrence``, which is how a later run knows what is already promoted.
+The live bundles are only read. Copies go to the output directory the caller
+names, with the recorded text as it is. A note covers a correction when one of
+its sources has ``resource: episodic/<key>``. Each copied source also names its
+own record in ``occurrence``, so a later run can count what the note lacks.
 """
 
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass
+from collections.abc import Collection
+from dataclasses import dataclass
 from pathlib import Path
 
 import yaml
 
 from strata.capture import (
     _RESERVED_KEYS,
-    GENERATED_BY,
     CaptureUsage,
     _citations,
+    _clock,
     _Entry,
     _layers,
+    _ranked,
     _Source,
     _split,
     list_corrections,
 )
 
-PROMOTE_AT = 2
+CURATED_BY = "process:strata-curate"
+_EPISODIC = "episodic/"
 
 
 @dataclass(frozen=True)
-class Curated:
-    """One reported key. ``new`` counts occurrences the promoted note does not list."""
+class Listed:
+    """One correction. ``new`` counts occurrences that the notes citing it don't list."""
 
-    action: str
     key: str
     count: int
-    path: str = ""
+    note: str = ""
     new: int = 0
+    copied: str = ""
 
 
-def curate(config_path: str | Path, out: str | Path) -> list[Curated]:
-    """Copy repeated corrections to ``out`` as proposed notes. The live bundles are only read."""
+def curate(
+    config_path: str | Path,
+    *,
+    out: str | Path | None = None,
+    keys: Collection[str] = (),
+    from_count: int | None = None,
+) -> list[Listed]:
+    """List every correction. Copy the named keys, or those with at least ``from_count``, to ``out``."""
     layers = _layers(config_path)
     if layers.episodic is None or layers.empirical is None:
         raise CaptureUsage("curate needs an episodic and an empirical bundle in okf-core.toml")
-    target = Path(out).resolve()
-    for live in (layers.episodic, layers.empirical, layers.gold):
-        if live is not None and target.is_relative_to(live):
-            raise CaptureUsage(f"output directory is inside a live bundle: {target}")
-    if target.exists() and (not target.is_dir() or any(target.iterdir())):
-        raise CaptureUsage(f"output directory is not empty: {target}")
+    if keys and from_count is not None:
+        raise CaptureUsage("pass either the keys to copy or the count to copy from")
+    if from_count is not None and from_count < 1:
+        raise CaptureUsage("the count to copy from must be at least 1")
+    copying = bool(keys) or from_count is not None
+    if copying != (out is not None):
+        raise CaptureUsage("copying needs an output directory, and either the keys or a count to copy from")
 
     corrections = list_corrections(layers.episodic)
-    promoted = _promoted(layers.empirical)
+    if missing := sorted(set(keys) - {entry.key for entry in corrections}):
+        raise CaptureUsage(f"no correction has the key {', '.join(missing)}")
+    target = Path(out).resolve() if out is not None else None
+    if target is not None:
+        for live in (layers.episodic, layers.empirical, layers.gold):
+            if live is not None and target.is_relative_to(live):
+                raise CaptureUsage(f"output directory is inside a live bundle: {target}")
+        if target.exists() and (not target.is_dir() or any(target.iterdir())):
+            raise CaptureUsage(f"output directory is not empty: {target}")
+
+    covered = _covered(layers.empirical)
     taken = {path.stem.casefold() for path in layers.empirical.glob("*.md")}
-    results: list[Curated] = []
+    results: list[Listed] = []
     notes: dict[Path, str] = {}
     for entry in corrections:
         count = len(entry.sources)
-        if entry.key in promoted:
-            path, known = promoted[entry.key]
+        note, new, copied = "", 0, ""
+        if entry.key in covered:
+            path, known = covered[entry.key]
+            note = path.relative_to(layers.project).as_posix()
             new = sum(source.id not in known for source in entry.sources)
-            if new and count >= PROMOTE_AT:
-                note = path.relative_to(layers.project).as_posix()
-                results.append(Curated("repeated after promotion", entry.key, count, note, new))
-        elif count < PROMOTE_AT:
-            results.append(Curated("waiting", entry.key, count))
-        else:
+        if target is not None and (entry.key in keys or (from_count is not None and count >= from_count)):
             name = _unused(entry.key, taken)
             taken.add(name)
-            destination = target / f"{name}.md"
-            notes[destination] = _render_note(entry)
-            results.append(Curated("proposed", entry.key, count, str(destination)))
+            copied = str(target / f"{name}.md")
+            notes[Path(copied)] = _render_note(entry, _ranked(layers.episodic, entry.key))
+        results.append(Listed(entry.key, count, note, new, copied))
     for destination, text in notes.items():
-        target.mkdir(parents=True, exist_ok=True)
+        destination.parent.mkdir(parents=True, exist_ok=True)
         destination.write_text(text, encoding="utf-8", newline="\n")
     return results
 
 
-def format_curation(results: list[Curated]) -> str:
-    """Render a curation result. The text has no correction body and no actor."""
-    lines: list[str] = []
+def format_listing(results: list[Listed]) -> str:
+    """Render one line per correction. The text has no correction body and no actor."""
+    lines = []
     for item in results:
-        lines += [f"curate: {item.action}", f"key: {item.key}", f"count: {item.count}"]
-        if item.new:
-            lines.append(f"new since promotion: {item.new}")
-        if item.path:
-            lines.append(f"path: {item.path}")
-    if not any(item.action == "proposed" for item in results):
-        lines.append("curate: nothing to propose")
-    return "\n".join(lines) + "\n"
+        line = f"listed: {item.key}  count: {item.count}  note: {item.note or 'none'}"
+        if item.note:
+            line += f"  new since note: {item.new}"
+        if item.copied:
+            line += f"  copied: {item.copied}"
+        lines.append(line + "\n")
+    return "".join(lines) or "listed: no corrections\n"
 
 
-def _promoted(root: Path) -> dict[str, tuple[Path, set[str]]]:
-    """Map each cited episodic key to a note citing it and the occurrences listed there."""
+def _covered(root: Path) -> dict[str, tuple[Path, set[str]]]:
+    """Map each key cited as a whole to a note citing it and the source ids such notes list."""
     found: dict[str, tuple[Path, set[str]]] = {}
     for path in sorted(root.rglob("*.md")):
         if path.stem in _RESERVED_KEYS:
@@ -104,14 +119,25 @@ def _promoted(root: Path) -> dict[str, tuple[Path, set[str]]]:
             sources = yaml.safe_load(front).get("sources")
         except (CaptureUsage, OSError, UnicodeError, yaml.YAMLError, AttributeError) as exc:
             raise CaptureUsage(f"{path}: empirical note frontmatter is not readable") from exc
-        cited = [item for item in sources if isinstance(item, dict)] if isinstance(sources, list) else []
-        for source in cited:
+        keys: set[str] = set()
+        ids: set[str] = set()
+        records: dict[str, set[str]] = {}
+        for source in sources if isinstance(sources, list) else []:
+            if not isinstance(source, dict):
+                continue
             # A copied source's resource is free text, so its occurrence is read instead.
             address = str(source.get("occurrence", source.get("resource")))
-            if address.startswith("episodic/"):
-                key, _slash, source_id = address.removeprefix("episodic/").partition("/")
-                _first, known = found.setdefault(key, (path, set()))
-                known.add(source_id)
+            if not address.startswith(_EPISODIC):
+                ids.add(str(source.get("id")))
+                continue
+            key, _slash, source_id = address.removeprefix(_EPISODIC).partition("/")
+            if source_id:
+                records.setdefault(key, set()).add(source_id.removesuffix(".md"))
+            else:
+                keys.add(key)
+        for key in keys:
+            _first, known = found.setdefault(key, (path, set()))
+            known |= records.get(key, set()) | ids
     return found
 
 
@@ -121,10 +147,23 @@ def _unused(name: str, taken: set[str]) -> str:
     return name
 
 
-def _render_note(entry: _Entry) -> str:
-    cited = _unused(entry.key, {source.id.casefold() for source in entry.sources})
-    address = f"episodic/{entry.key}"
-    marker = _Source(cited, address)
+def _render_note(entry: _Entry, occurrences: list[_Entry]) -> str:
+    address = f"{_EPISODIC}{entry.key}"
+    marker = _Source(_unused(entry.key, {source.id.casefold() for source in entry.sources}), address)
+    sources: dict[str, dict[str, str]] = {}
+    paragraphs: list[str] = []
+    for occurrence in occurrences:
+        fresh = tuple(source for source in occurrence.sources if source.id not in sources)
+        for source in fresh:
+            sources[source.id] = {
+                "id": source.id,
+                "resource": source.resource,
+                "occurrence": f"{address}/{source.id}",
+                "title": occurrence.title,
+                "description": occurrence.description,
+            }
+        if fresh:
+            paragraphs.append(occurrence.statement + _citations(fresh))
     front = yaml.safe_dump(
         {
             "type": "note",
@@ -132,14 +171,11 @@ def _render_note(entry: _Entry) -> str:
             "description": entry.description,
             "status": "stable",
             "superseded_by": [],
-            "sources": [
-                *({**asdict(source), "occurrence": f"{address}/{source.id}"} for source in entry.sources),
-                asdict(marker),
-            ],
-            "generated": {"by": GENERATED_BY, "at": entry.generated_at},
-            "verified": [asdict(item) for item in entry.verified],
+            "sources": [*sources.values(), {"id": marker.id, "resource": marker.resource}],
+            "generated": {"by": CURATED_BY, "at": _clock("")},
         },
         sort_keys=False,
         allow_unicode=True,
     )
-    return f"---\n{front}---\n\n{entry.statement}{_citations((*entry.sources, marker))}\n"
+    body = "\n\n".join([*paragraphs, f"Copied from `{address}`.{_citations((marker,))}"])
+    return f"---\n{front}---\n\n{body}\n"
