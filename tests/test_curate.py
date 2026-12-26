@@ -6,6 +6,7 @@ import shutil
 from pathlib import Path
 
 import pytest
+import yaml
 
 from strata.capture import CaptureUsage, load_correction
 from strata.curate import curate
@@ -77,6 +78,50 @@ def test_proposal_is_applied_then_repeated(tmp_path: Path) -> None:
         f"new since promotion: 1\npath: empirical/{KEY}.md\n"
     ) in repeated.stdout
     assert "curate: nothing to propose\n" in repeated.stdout
+
+
+def _promote(config: Path, out: Path) -> None:
+    curate(config, out)
+    shutil.copytree(out, config.parent / "empirical", dirs_exist_ok=True)
+
+
+def test_repeat_with_the_key_as_its_source_id_is_reported(tmp_path: Path) -> None:
+    config = _project(tmp_path / "live")
+    _record(config, "aa", "one", "two")
+    _promote(config, tmp_path / "out")
+    _record(config, "aa", "aa")
+
+    assert [(item.action, item.new) for item in curate(config, tmp_path / "again")] == [
+        ("repeated after promotion", 1)
+    ]
+
+
+def test_source_id_shared_by_merged_corrections_is_reported(tmp_path: Path) -> None:
+    config = _project(tmp_path / "live")
+    _record(config, "aa", "one", "two")
+    _record(config, "bb", "three", "four")
+    _promote(config, tmp_path / "out")
+    notes = [tmp_path / "live" / "empirical" / f"{key}.md" for key in ("aa", "bb")]
+    (front, body), (other, _body) = map(_document, notes)
+    front["sources"] += other["sources"]
+    notes[0].write_text(f"---\n{yaml.safe_dump(front)}---\n\n{body}[^three][^four][^bb]\n", encoding="utf-8")
+    notes[1].unlink()
+    assert "0 errors, 0 warnings" in _okf(config, "empirical").stderr
+    assert _actions(config, tmp_path / "again") == {}
+    _record(config, "aa", "three")
+
+    assert _actions(config, tmp_path / "again") == {"aa": "repeated after promotion"}
+
+
+def test_source_text_naming_another_correction_does_not_promote_it(tmp_path: Path) -> None:
+    config = _project(tmp_path / "live")
+    _record(config, "aa", "one", "two", source_resource="episodic/bb")
+    _record(config, "bb", "one")
+    _promote(config, tmp_path / "out")
+    assert _actions(config, tmp_path / "again") == {"bb": "waiting"}
+    _record(config, "bb", "two")
+
+    assert _actions(config, tmp_path / "again") == {"bb": "proposed"}
 
 
 def test_old_layout_and_differing_text_use_the_reported_correction(tmp_path: Path) -> None:
