@@ -29,6 +29,8 @@ from strata.capture import (
 
 CURATED_BY = "process:strata-curate"
 _EPISODIC = "episodic/"
+# okf's third status, deprecated, withdraws a note. An unknown one doesn't count, so it hides nothing.
+_CURRENT = ("draft", "stable")
 
 
 @dataclass(frozen=True)
@@ -117,10 +119,11 @@ def _covered(root: Path) -> dict[str, tuple[Path, set[str]]]:
         try:
             front, _body = _split(path.read_text(encoding="utf-8").replace("\r\n", "\n"))
             data = yaml.safe_load(front)
-            sources, successor = data.get("sources"), data.get("superseded_by")
+            sources = data.get("sources")
+            current = not data.get("superseded_by") and data.get("status", "stable") in _CURRENT
         except (CaptureUsage, OSError, UnicodeError, yaml.YAMLError, AttributeError) as exc:
             raise CaptureUsage(f"{path}: empirical note frontmatter is not readable") from exc
-        if successor:
+        if not current:
             continue
         keys: set[str] = set()
         ids: set[str] = set()

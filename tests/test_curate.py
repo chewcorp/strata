@@ -162,6 +162,18 @@ def test_replaced_note_no_longer_covers_the_correction(tmp_path: Path) -> None:
     assert _listed(config) == {"aa": (2, "empirical/newer.md", 1)}
 
 
+@pytest.mark.parametrize(
+    ("status", "covers"), [("draft", True), ("stable", True), ("deprecated", False), ("retired", False)]
+)
+def test_only_a_draft_or_stable_note_covers_the_correction(tmp_path: Path, status: str, covers: bool) -> None:
+    config = _project(tmp_path)
+    _record(config, "aa", "one")
+    _hand_note(config, "note", {"id": "k", "resource": "episodic/aa"}, {"id": "one", "resource": "x"})
+    note = tmp_path / "empirical" / "note.md"
+    note.write_text(note.read_text(encoding="utf-8").replace("status: stable", f"status: {status}"), encoding="utf-8")
+    assert _listed(config) == {"aa": (1, "empirical/note.md" if covers else "", 0)}
+
+
 def test_repeat_with_the_key_as_its_source_id_is_listed(tmp_path: Path) -> None:
     config = _project(tmp_path / "live")
     _record(config, "aa", "one", "two")
