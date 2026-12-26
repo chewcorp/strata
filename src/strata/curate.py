@@ -1,0 +1,181 @@
+"""List each correction with its count, and copy the ones a project picks into notes.
+
+The live bundles are only read. Copies go to the output directory the caller
+names, with the recorded text as it is. A note covers a correction when one of
+its sources has ``resource: episodic/<key>``. Each copied source also names its
+own record in ``occurrence``, so a later run can count what the note lacks.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Collection
+from dataclasses import dataclass
+from pathlib import Path
+
+import yaml
+
+from strata.capture import (
+    _RESERVED_KEYS,
+    CaptureUsage,
+    _citations,
+    _clock,
+    _Entry,
+    _layers,
+    _ranked,
+    _Source,
+    _split,
+    list_corrections,
+)
+
+CURATED_BY = "process:strata-curate"
+_EPISODIC = "episodic/"
+
+
+@dataclass(frozen=True)
+class Listed:
+    """One correction. ``new`` counts occurrences that the notes citing it don't list."""
+
+    key: str
+    count: int
+    note: str = ""
+    new: int = 0
+    copied: str = ""
+
+
+def curate(
+    config_path: str | Path,
+    *,
+    out: str | Path | None = None,
+    keys: Collection[str] = (),
+    from_count: int | None = None,
+) -> list[Listed]:
+    """List every correction. Copy the named keys, or those with at least ``from_count``, to ``out``."""
+    layers = _layers(config_path)
+    if layers.episodic is None or layers.empirical is None:
+        raise CaptureUsage("curate needs an episodic and an empirical bundle in okf-core.toml")
+    if keys and from_count is not None:
+        raise CaptureUsage("pass either the keys to copy or the count to copy from")
+    if from_count is not None and from_count < 1:
+        raise CaptureUsage("the count to copy from must be at least 1")
+    copying = bool(keys) or from_count is not None
+    if copying != (out is not None):
+        raise CaptureUsage("copying needs an output directory, and either the keys or a count to copy from")
+
+    corrections = list_corrections(layers.episodic)
+    if missing := sorted(set(keys) - {entry.key for entry in corrections}):
+        raise CaptureUsage(f"no correction has the key {', '.join(missing)}")
+    target = Path(out).resolve() if out is not None else None
+    if target is not None:
+        for live in (layers.episodic, layers.empirical, layers.gold):
+            if live is not None and target.is_relative_to(live):
+                raise CaptureUsage(f"output directory is inside a live bundle: {target}")
+        if target.exists() and (not target.is_dir() or any(target.iterdir())):
+            raise CaptureUsage(f"output directory is not empty: {target}")
+
+    covered = _covered(layers.empirical)
+    taken = {path.stem.casefold() for path in layers.empirical.glob("*.md")}
+    results: list[Listed] = []
+    notes: dict[Path, str] = {}
+    for entry in corrections:
+        count = len(entry.sources)
+        note, new, copied = "", 0, ""
+        if entry.key in covered:
+            path, known = covered[entry.key]
+            note = path.relative_to(layers.project).as_posix()
+            new = sum(source.id not in known for source in entry.sources)
+        if target is not None and (entry.key in keys or (from_count is not None and count >= from_count)):
+            name = _unused(entry.key, taken)
+            taken.add(name)
+            copied = str(target / f"{name}.md")
+            notes[Path(copied)] = _render_note(entry, _ranked(layers.episodic, entry.key))
+        results.append(Listed(entry.key, count, note, new, copied))
+    for destination, text in notes.items():
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        destination.write_text(text, encoding="utf-8", newline="\n")
+    return results
+
+
+def format_listing(results: list[Listed]) -> str:
+    """Render one line per correction. The text has no correction body and no actor."""
+    lines = []
+    for item in results:
+        line = f"listed: {item.key}  count: {item.count}  note: {item.note or 'none'}"
+        if item.note:
+            line += f"  new since note: {item.new}"
+        if item.copied:
+            line += f"  copied: {item.copied}"
+        lines.append(line + "\n")
+    return "".join(lines) or "listed: no corrections\n"
+
+
+def _covered(root: Path) -> dict[str, tuple[Path, set[str]]]:
+    """Map each key cited as a whole to a note citing it and the source ids such notes list."""
+    found: dict[str, tuple[Path, set[str]]] = {}
+    for path in sorted(root.rglob("*.md")):
+        if path.stem in _RESERVED_KEYS:
+            continue
+        try:
+            front, _body = _split(path.read_text(encoding="utf-8").replace("\r\n", "\n"))
+            sources = yaml.safe_load(front).get("sources")
+        except (CaptureUsage, OSError, UnicodeError, yaml.YAMLError, AttributeError) as exc:
+            raise CaptureUsage(f"{path}: empirical note frontmatter is not readable") from exc
+        keys: set[str] = set()
+        ids: set[str] = set()
+        records: dict[str, set[str]] = {}
+        for source in sources if isinstance(sources, list) else []:
+            if not isinstance(source, dict):
+                continue
+            # A copied source's resource is free text, so its occurrence is read instead.
+            address = str(source.get("occurrence", source.get("resource")))
+            if not address.startswith(_EPISODIC):
+                ids.add(str(source.get("id")))
+                continue
+            key, _slash, source_id = address.removeprefix(_EPISODIC).partition("/")
+            if source_id:
+                records.setdefault(key, set()).add(source_id.removesuffix(".md"))
+            else:
+                keys.add(key)
+        for key in keys:
+            _first, known = found.setdefault(key, (path, set()))
+            known |= records.get(key, set()) | ids
+    return found
+
+
+def _unused(name: str, taken: set[str]) -> str:
+    while name.casefold() in taken:
+        name += "-correction"
+    return name
+
+
+def _render_note(entry: _Entry, occurrences: list[_Entry]) -> str:
+    address = f"{_EPISODIC}{entry.key}"
+    marker = _Source(_unused(entry.key, {source.id.casefold() for source in entry.sources}), address)
+    sources: dict[str, dict[str, str]] = {}
+    paragraphs: list[str] = []
+    for occurrence in occurrences:
+        fresh = tuple(source for source in occurrence.sources if source.id not in sources)
+        for source in fresh:
+            sources[source.id] = {
+                "id": source.id,
+                "resource": source.resource,
+                "occurrence": f"{address}/{source.id}",
+                "title": occurrence.title,
+                "description": occurrence.description,
+            }
+        if fresh:
+            paragraphs.append(occurrence.statement + _citations(fresh))
+    front = yaml.safe_dump(
+        {
+            "type": "note",
+            "title": entry.title,
+            "description": entry.description,
+            "status": "stable",
+            "superseded_by": [],
+            "sources": [*sources.values(), {"id": marker.id, "resource": marker.resource}],
+            "generated": {"by": CURATED_BY, "at": _clock("")},
+        },
+        sort_keys=False,
+        allow_unicode=True,
+    )
+    body = "\n\n".join([*paragraphs, f"Copied from `{address}`.{_citations((marker,))}"])
+    return f"---\n{front}---\n\n{body}\n"

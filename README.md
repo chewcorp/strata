@@ -24,6 +24,44 @@ strata correct --config fixtures/okf-core.toml --replay fixtures/transcripts/rc1
 strata correct --config fixtures/okf-core.toml --replay fixtures/transcripts/m3-issue-body.jsonl
 ```
 
+## List corrections and copy them into notes
+
+`strata curate` lists every correction and writes nothing:
+
+```sh
+strata curate --config okf-core.toml
+```
+
+Each line has the key, its count and the empirical note that cites it, if there is
+one. `new since note` is how many occurrences the citing notes don't list.
+Strata has no model. It counts by key, so the same correction under two keys is
+counted separately, and whether a repeat needs a note, a check or nothing is the
+project's decision.
+
+To copy corrections into notes, name them, or give the count to copy from:
+
+```sh
+strata curate --config okf-core.toml --out copies --key check-the-label
+strata curate --config okf-core.toml --out copies --from-count 3
+```
+
+This writes `copies/{key}.md`, whether or not a note already cites the key.
+If the empirical bundle has a file with that name, the copy gets a `-correction`
+suffix. `--out` must be new or empty, and outside the episodic, empirical and
+gold bundles. Adding a copy to the empirical bundle is up to the project.
+
+A copy holds each occurrence's statement, title, description and source as
+recorded. It has no `verified` stamp, because that stamp is about the correction
+and not the note. List `verified` in `optional_frontmatter` under
+`[profiles.empirical]`, as the fixture config does, if notes may go without one.
+
+A note cites a correction with a source whose `resource` is `episodic/{key}`.
+A copy has that source, and an `occurrence: episodic/{key}/{source-id}` on each
+of the others. Keep both when you edit or merge copies. In a note written by hand,
+source ids without `occurrence` are matched by id, and citing one occurrence's
+file doesn't count as citing the correction. Leave a correction that has a note
+as it is in episodic, because `strata correct` refuses a repeat of a superseded one.
+
 ## Corrections MCP (local synthetic fixture)
 
 With Go 1.25+, install Strata and the `okf` CLI in an active Python environment.
