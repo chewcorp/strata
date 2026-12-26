@@ -9,6 +9,7 @@ from pathlib import Path
 
 from strata.capture import CaptureUsage, call_from_mapping, correct, format_report
 from strata.curate import curate, format_listing
+from strata.init import init, unset
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -33,8 +34,14 @@ def main(argv: list[str] | None = None) -> int:
     chosen = curate_parser.add_mutually_exclusive_group()
     chosen.add_argument("--key", action="append", default=[], help="copy this correction (repeatable)")
     chosen.add_argument("--from-count", type=int, help="copy corrections with at least this count")
+    init_parser = sub.add_parser("init", help="add the three bundles to a project's okf-core.toml")
+    init_parser.add_argument("--config", type=Path, default=Path("okf-core.toml"))
     args = parser.parse_args(argv)
     try:
+        if args.command == "init":
+            lines = (init(args.config) or ["no changes"]) + unset(args.config)
+            sys.stdout.write("".join(f"init: {line}\n" for line in lines))
+            return 0
         if args.command == "curate":
             results = curate(args.config, out=args.out, keys=args.key, from_count=args.from_count)
             sys.stdout.write(format_listing(results))
