@@ -19,6 +19,8 @@ from pathlib import Path
 
 import yaml
 
+from strata.capture import CaptureUsage, _split
+
 ROOT = Path(__file__).resolve().parents[1]
 CASES = Path(__file__).resolve().parent / "cases"
 MODEL = "grok-4.7-high-fast"
@@ -308,10 +310,10 @@ def _note_lines(notes: Path) -> list[str]:
         if path.name in {"index.md", "log.md"}:
             continue
         try:
-            data = next(yaml.safe_load_all(path.read_text()), None)
+            data = yaml.safe_load(_split(path.read_text())[0])
             current = data.get("status", "stable") in ("draft", "stable") and not data.get("superseded_by")
             description = " ".join(data["description"].split())
-        except (AttributeError, KeyError, UnicodeError, yaml.YAMLError):
+        except (CaptureUsage, AttributeError, KeyError, UnicodeError, yaml.YAMLError):
             continue  # an unreadable note has no line, so an index line for it fails
         if current:
             lines.append(f"{path.stem}: {description}")

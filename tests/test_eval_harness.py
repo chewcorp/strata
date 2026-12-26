@@ -188,18 +188,19 @@ NOTE = "---\ntype: note\ndescription: {}\nstatus: {}\nsuperseded_by: {}\n---\n\n
         ("n: other\n", ("other", "stable", "[]"), "fail"),
         (f"n: Not so: {harness.FACT}\n", (f'"Not so: {harness.FACT}"', "stable", "[]"), "fail"),
         (f"{harness.FACT}\nn: old ---\n", ("old ---", "stable", "[]"), "pass"),
+        (f"{harness.FACT}\nn: bare\n", "description: bare\n", "fail"),
         (f"{harness.FACT}\nn: two  spaces\n", ("two  spaces", "stable", "[]"), "pass"),
     ],
 )
 def test_m4_index_lines_come_from_current_notes(
-    tmp_path: Path, index: str, note: tuple[str, str, str] | None, verdict: str
+    tmp_path: Path, index: str, note: tuple[str, str, str] | str | None, verdict: str
 ) -> None:
     workspace = tmp_path / "ws" / "lines"
     harness.prepare("M4", workspace)
     (workspace / "index.md").write_text(index)
     if note:
         (workspace / "empirical").mkdir()
-        (workspace / "empirical" / "n.md").write_text(NOTE.format(*note))
+        (workspace / "empirical" / "n.md").write_text(note if isinstance(note, str) else NOTE.format(*note))
     for number in range(1, 11):
         (workspace / "report.txt").write_text("blue\n")
         harness.checkpoint_m4(workspace, number)
