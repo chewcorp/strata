@@ -20,10 +20,10 @@ required_frontmatter = [
 ]
 
 [profiles.empirical]
+optional_frontmatter = ["verified"]
 required_frontmatter = [
   "sources",
   "generated",
-  "verified",
   "status",
   "superseded_by",
 ]

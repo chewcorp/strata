@@ -8,6 +8,7 @@ import sys
 from pathlib import Path
 
 from strata.capture import CaptureUsage, call_from_mapping, correct, format_report
+from strata.curate import curate, format_listing
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -26,8 +27,18 @@ def main(argv: list[str] | None = None) -> int:
     correct_parser.add_argument("--source-resource", default="")
     correct_parser.add_argument("--verified-by", default="")
     correct_parser.add_argument("--at", default="")
+    curate_parser = sub.add_parser("curate", help="list corrections, and copy the ones you pick into notes")
+    curate_parser.add_argument("--config", required=True, type=Path)
+    curate_parser.add_argument("--out", type=Path, help="new or empty directory for the copies")
+    chosen = curate_parser.add_mutually_exclusive_group()
+    chosen.add_argument("--key", action="append", default=[], help="copy this correction (repeatable)")
+    chosen.add_argument("--from-count", type=int, help="copy corrections with at least this count")
     args = parser.parse_args(argv)
     try:
+        if args.command == "curate":
+            results = curate(args.config, out=args.out, keys=args.key, from_count=args.from_count)
+            sys.stdout.write(format_listing(results))
+            return 0
         if args.replay is not None:
             if args.key is not None or args.trigger is not None:
                 raise CaptureUsage("pass either --replay or one correction")

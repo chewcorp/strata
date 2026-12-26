@@ -129,6 +129,8 @@ class _Write:
 class _Layers:
     project: Path
     episodic: Path | None
+    empirical: Path | None
+    gold: Path | None
     verifier_required: bool | None
 
 
@@ -199,10 +201,10 @@ def load_correction(root: Path, key: str) -> _Entry | None:
     """Return one correction for ``key``, with count taken from its files."""
     if key in _RESERVED_KEYS or _KEY.fullmatch(key) is None:
         return None
-    occurrences = _occurrences(root, key)
-    if not occurrences:
+    ranked = _ranked(root, key)
+    if not ranked:
         return None
-    return _combine(key, occurrences)
+    return _combine(key, ranked)
 
 
 def list_corrections(root: Path) -> list[_Entry]:
@@ -222,11 +224,14 @@ def _layers(config_path: str | Path) -> _Layers:
     bundles = data.get("bundles") if isinstance(data, dict) else None
     if not isinstance(bundles, dict):
         raise CaptureUsage("okf-core.toml needs a bundles table")
-    episodic_spec = bundles.get("episodic")
-    episodic: Path | None = None
-    if isinstance(episodic_spec, dict) and episodic_spec.get("profile") == "episodic":
-        episodic = _root_under(project, episodic_spec.get("bundle_root"))
-    return _Layers(project=project, episodic=episodic, verifier_required=_verifier_required(data))
+    roots: dict[str, Path | None] = {}
+    for name in ("episodic", "empirical"):
+        spec = bundles.get(name)
+        matches = isinstance(spec, dict) and spec.get("profile") == name
+        roots[name] = _root_under(project, spec.get("bundle_root")) if matches else None
+    gold = bundles.get("gold")
+    roots["gold"] = _root_under(project, gold.get("bundle_root")) if isinstance(gold, dict) else None
+    return _Layers(project=project, verifier_required=_verifier_required(data), **roots)
 
 
 def _verifier_required(data: dict[str, Any]) -> bool | None:
@@ -387,8 +392,11 @@ def _read_entry(path: Path, key: str, source_id: str | None) -> _Entry:
     return entry
 
 
-def _combine(key: str, occurrences: list[_Entry]) -> _Entry:
-    ranked = sorted(occurrences, key=lambda entry: (entry.generated_at, _first_source(entry)))
+def _ranked(root: Path, key: str) -> list[_Entry]:
+    return sorted(_occurrences(root, key), key=lambda entry: (entry.generated_at, _first_source(entry)))
+
+
+def _combine(key: str, ranked: list[_Entry]) -> _Entry:
     chosen = ranked[0]
     sources: list[_Source] = []
     seen: set[str] = set()
