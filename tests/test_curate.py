@@ -149,6 +149,19 @@ def test_hand_written_note_without_occurrence_raises_no_false_count(tmp_path: Pa
     assert _listed(config) == {"aa": (3, "empirical/by-hand.md", 1)}
 
 
+def test_replaced_note_no_longer_covers_the_correction(tmp_path: Path) -> None:
+    config = _project(tmp_path)
+    _record(config, "aa", "one", "two")
+    whole, one, two = ({"id": name, "resource": text} for name, text in (("k", "episodic/aa"), ("one", "x"), ("two", "x")))
+    _hand_note(config, "first", whole, one, two)
+    assert _listed(config) == {"aa": (2, "empirical/first.md", 0)}
+    note = tmp_path / "empirical" / "first.md"
+    note.write_text(note.read_text(encoding="utf-8").replace("superseded_by: []", "superseded_by: [newer]"), encoding="utf-8")
+    assert _listed(config) == {"aa": (2, "", 0)}
+    _hand_note(config, "newer", whole, one)
+    assert _listed(config) == {"aa": (2, "empirical/newer.md", 1)}
+
+
 def test_repeat_with_the_key_as_its_source_id_is_listed(tmp_path: Path) -> None:
     config = _project(tmp_path / "live")
     _record(config, "aa", "one", "two")

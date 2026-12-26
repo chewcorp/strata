@@ -109,16 +109,19 @@ def format_listing(results: list[Listed]) -> str:
 
 
 def _covered(root: Path) -> dict[str, tuple[Path, set[str]]]:
-    """Map each key cited as a whole to a note citing it and the source ids such notes list."""
+    """Map each key a current note cites as a whole to that note and the source ids such notes list."""
     found: dict[str, tuple[Path, set[str]]] = {}
     for path in sorted(root.rglob("*.md")):
         if path.stem in _RESERVED_KEYS:
             continue
         try:
             front, _body = _split(path.read_text(encoding="utf-8").replace("\r\n", "\n"))
-            sources = yaml.safe_load(front).get("sources")
+            data = yaml.safe_load(front)
+            sources, successor = data.get("sources"), data.get("superseded_by")
         except (CaptureUsage, OSError, UnicodeError, yaml.YAMLError, AttributeError) as exc:
             raise CaptureUsage(f"{path}: empirical note frontmatter is not readable") from exc
+        if successor:
+            continue
         keys: set[str] = set()
         ids: set[str] = set()
         records: dict[str, set[str]] = {}
