@@ -14,7 +14,9 @@ okf validate --config fixtures/okf-core.toml --bundle episodic
 okf validate --config fixtures/okf-core.toml --bundle empirical
 ```
 
-The intended project layout is `fixtures/okf-core.toml`. Episodic and empirical are separate directories. `strata correct` writes `{key}/{source-id}.md` in the episodic directory. Each occurrence is its own file. The count for a key is the number of those files. A second call with the same key and a new source adds a file; the same source again changes nothing. `strata correct` and the MCP adapter still report one correction per key, with that count and every source. A leftover `{key}.md` from the previous layout is still read, and the next new source for that key splits it into occurrence files. A source id of `index` or `log`, in any case, is refused before anything is written. When files for one key differ, the reported text is the occurrence with the earliest `generated.at`, then the smallest source id. An unreadable file fails the read and names the path. `--trigger explicit` and `--trigger hook` write. `--trigger writable` writes nothing and prints a refusal. Other layouts are not supported.
+The intended project layout is `fixtures/okf-core.toml`. Episodic and empirical are separate directories. `strata correct` writes `{key}/{source-id}.md` in the episodic directory. Each occurrence is its own file, with the title, description, statement and verifier it was recorded with. The count for a key is the number of those files. A second call with the same key and a new source adds a file; the same source again changes nothing. `strata correct` and the MCP adapter still report one correction per key, with that count and every source. A leftover `{key}.md` from the previous layout is still read, and the next new source for that key splits it into occurrence files. A source id of `index` or `log`, in any case, is refused before anything is written. When files for one key differ, the reported text and verifier are those of the occurrence with the earliest `generated.at`, then the smallest source id. An unreadable file fails the read and names the path. `--trigger explicit` and `--trigger hook` write. `--trigger writable` writes nothing and prints a refusal. Other layouts are not supported.
+
+The project decides whether a correction needs a named person as verifier. List `verified` under `[profiles.episodic]` in `okf-core.toml`: in `required_frontmatter` if it is needed, or in `optional_frontmatter` if it isn't. `okf validate` reads the same lists. There is no default: if `verified` is in neither, `strata correct` stops and writes nothing. A verifier that is given is always recorded, and a correction without one has no `verified` field.
 
 ```sh
 pip install -e .
@@ -37,7 +39,7 @@ Connect an MCP client to `http://127.0.0.1:8080/mcp` with an
 Both seats can call `corrections_list` (no arguments) and `corrections_get`
 (`key`). Only a writer can call `corrections_record` (`key`, `source_id`).
 The server policy binds each approved source to its correction text, resource,
-and human verifier; the authenticated seat is recorded separately as invocation
+and human verifier if it has one; the authenticated seat is recorded separately as invocation
 audit in the optional episodic `invocations` field. Retrying the same key and
 source changes nothing. A distinct source adds a file and increments the count
 without replacing the original text. List and get still return one correction

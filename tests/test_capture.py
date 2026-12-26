@@ -317,29 +317,69 @@ def test_index_file_does_not_block_listing(tmp_path: Path) -> None:
     assert [item["key"] for item in payload["result"]["corrections"]] == ["stacked-pr-merge-base"]
 
 
-def test_repeat_keeps_the_original_verifier(tmp_path: Path) -> None:
+def test_each_occurrence_keeps_its_own_words_and_verifier(tmp_path: Path) -> None:
     config = _project(tmp_path)
-    first = _replace(_explicit(), source_id="B", verified_by="human:fixture-bob", at="2026-12-25T02:00:00Z")
+    first = _replace(_explicit(), source_id="B", verified_by="human:fixture-bob", at="2026-12-25T01:00:00Z")
     second = _replace(
         _explicit(),
+        title="Said another way",
+        description="The repeat was described differently.",
+        statement="Look at the base branch first.",
         source_id="A",
         source_resource="The same correction repeated.",
         verified_by="human:fixture-alex",
         at="2026-12-25T02:00:00Z",
     )
     correct(config, first)
-    correct(config, second)
-    got = subprocess.run(
-        [sys.executable, "-m", "strata._mcp", str(config), "get"],
-        check=False,
-        capture_output=True,
-        text=True,
-        input=json.dumps({"key": "stacked-pr-merge-base"}),
-        env={**os.environ, "PYTHONPATH": str(ROOT / "src")},
-    )
-    verified = json.loads(got.stdout)["result"]["verified"]
+    outcome = correct(config, second)
 
-    assert [item["by"] for item in verified] == ["human:fixture-bob"]
+    assert outcome.count == 2
+    for call in (first, second):
+        front, body = _document(tmp_path / "episodic" / call.key / f"{call.source_id}.md")
+        assert (front["title"], front["description"]) == (call.title, call.description)
+        assert body.strip() == f"{call.statement}[^{call.source_id}]"
+        assert front["verified"] == [{"by": call.verified_by, "at": call.at}]
+    assert _okf(config, "episodic").returncode == 0
+
+
+def test_verifier_required_refuses_a_correction_without_one(tmp_path: Path) -> None:
+    config = _project(tmp_path)
+    before = _snapshot(tmp_path, dotfiles=True)
+    with pytest.raises(CaptureUsage, match="verified_by"):
+        correct(config, _replace(_explicit(), verified_by=""))
+    assert _snapshot(tmp_path, dotfiles=True) == before
+
+
+def test_verifier_not_required_writes_no_stamp_and_records_one_when_given(tmp_path: Path) -> None:
+    config = _verifier(_project(tmp_path), "optional")
+    folder = tmp_path / "episodic" / "stacked-pr-merge-base"
+    correct(config, _replace(_explicit(), verified_by=""))
+    assert "verified" not in _document(folder / "first-correction.md")[0]
+    repeat = correct(config, _replace(_explicit(), source_id="again"))
+    assert repeat.count == 2
+    assert _document(folder / "again.md")[0]["verified"][0]["by"] == _explicit().verified_by
+    assert correct(config, _replace(_explicit(), verified_by="")).action == "present"
+    with pytest.raises(CaptureUsage, match="verified_by"):
+        correct(config, _replace(_explicit(), source_id="third", verified_by="process:bot"))
+    validated = _okf(config, "episodic")
+    assert "0 errors, 0 warnings" in validated.stdout + validated.stderr
+
+
+def test_missing_verifier_setting_stops_and_is_named(tmp_path: Path) -> None:
+    config = _verifier(_project(tmp_path), None)
+    before = _snapshot(tmp_path, dotfiles=True)
+    result = _cli("correct", "--config", str(config), "--replay", str(RC1))
+    assert result.returncode != 0
+    assert '"verified"' in result.stderr and "[profiles.episodic]" in result.stderr
+    assert _snapshot(tmp_path, dotfiles=True) == before
+
+
+@pytest.mark.parametrize("setting", ["required", "optional", None])
+def test_writable_text_is_refused_under_every_setting(tmp_path: Path, setting: str | None) -> None:
+    config = _verifier(_project(tmp_path), setting)
+    before = _snapshot(tmp_path, dotfiles=True)
+    assert isinstance(_capture_line(config, _lines(M3)[0]), Refused)
+    assert _snapshot(tmp_path, dotfiles=True) == before
 
 
 def test_out_of_bundle_key_is_not_found(tmp_path: Path) -> None:
@@ -579,6 +619,16 @@ def _project(tmp_path: Path, *, seed: bool = False, gold: bool = False) -> Path:
         gold_root.mkdir()
         (gold_root / "sentinel.md").write_text("gold-sentinel\n", encoding="utf-8")
     return tmp_path / "okf-core.toml"
+
+
+def _verifier(config: Path, setting: str | None) -> Path:
+    """Move ``verified`` in the episodic profile; the fixture lists it as required."""
+    if setting != "required":
+        text = config.read_text(encoding="utf-8").replace('  "verified",\n', "", 1)
+        if setting == "optional":
+            text = text.replace('["invocations"]', '["invocations", "verified"]')
+        config.write_text(text, encoding="utf-8")
+    return config
 
 
 def _explicit() -> CaptureCall:

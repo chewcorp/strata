@@ -4,6 +4,8 @@
 # Episodic layout: each correction occurrence is episodic/<key>/<source-id>.md.
 # The count for a key is the number of those files, not a field on one shared file.
 # A leftover episodic/<key>.md is still a valid document until the next new source.
+# "verified" in required_frontmatter means a correction needs a named verifier.
+# In optional_frontmatter it means one isn't needed. strata has no default.
 
 [profiles.episodic]
 optional_frontmatter = ["invocations"]
