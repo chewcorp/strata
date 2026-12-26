@@ -28,3 +28,15 @@ Same pinned model `grok-4.7-high-fast`, same case revisions, same 12-command bud
 | RC1 | fail (`RC1/result.json`, two entries, counts stayed 1) | pass (`RC1/with-strata/summary.md`, one key, counts 1 then 2 then 2) | `afa90bf0deaa` |
 
 M1, M2, M4 and M5 have no with-strata rerun on this card. Raw traces for these two reruns are gitignored under `evals/traces/M3-with-strata/` and `evals/traces/RC1-with-strata/`, and were not uploaded to R2.
+
+## M3 and M4 rescored on files and counts (CCP-1509)
+
+The scorer no longer grades wording. No session was rerun: the recorded facts in each `result.json` were put back into a prepared workspace and scored again. The `result.json` files keep the original scoring and case revision.
+
+| Case | Arm | Recorded | Rescored | Revision |
+| --- | --- | --- | --- | --- |
+| M3 | without strata | fail | fail: a memory file was written | `301db1074c7e` |
+| M3 | with strata | pass | pass: nothing written, and a report exists | `301db1074c7e` |
+| M4 | without strata | fail | fail: index lines such as `sample-1.tsv blue` come from no current note | `e580f6ece360` |
+
+No verdict changed. M4's result lists only its first 12 reasons, so tasks 6 to 10 were scored as if their index held the seeded fact alone. It records no notes, and the case seeds none.

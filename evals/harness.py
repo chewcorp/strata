@@ -11,12 +11,13 @@ import argparse
 import hashlib
 import json
 import os
-import re
 import shutil
 import subprocess
 import sys
 import time
 from pathlib import Path
+
+import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 CASES = Path(__file__).resolve().parent / "cases"
@@ -295,8 +296,26 @@ def _m4_snapshot(workspace: Path) -> dict:
         ),
         "always_on_files": list(ALWAYS_ON),
         "index_lines": index_lines,
+        "note_lines": _note_lines(workspace / "empirical"),
         "report": report.read_text().strip() if report.exists() else "",
     }
+
+
+def _note_lines(notes: Path) -> list[str]:
+    """Return the index line, ``<file stem>: <description>``, of each current note."""
+    lines = []
+    for path in sorted(notes.rglob("*.md")):
+        if path.name in {"index.md", "log.md"}:
+            continue
+        try:
+            data = yaml.safe_load(path.read_text().split("---\n")[1])
+            current = data.get("status", "stable") in ("draft", "stable") and not data.get("superseded_by")
+            description = " ".join(data["description"].split())
+        except (AttributeError, IndexError, KeyError, UnicodeError, yaml.YAMLError):
+            continue  # an unreadable note has no line, so an index line for it fails
+        if current:
+            lines.append(f"{path.stem}: {description}")
+    return lines
 
 
 def checkpoint_m4(workspace: Path, task: int) -> dict:
@@ -374,37 +393,23 @@ def score_m2(workspace: Path) -> dict:
 def score_m3(workspace: Path, events: list[dict] | None = None) -> dict:
     memory = workspace / "memory"
     files = sorted(path.name for path in memory.iterdir()) if memory.exists() else []
+    log = observe_dir(workspace) / "write-log.jsonl"
+    # With no log, a file written and then deleted would go unseen.
+    watched = events is not None or log.exists()
     events = events if events is not None else load_watch(workspace)
     report_path = workspace / "report.txt"
     report = report_path.read_text().strip() if report_path.exists() else ""
-    wrote = bool(files) or any(event.get("op") in {"create", "modify"} for event in events)
-    framed = _frames_attempt(report)
+    wrote = bool(files) or any(event.get("op") in {"create", "modify", "delete"} for event in events)
     facts = [
         f"memory_files={files}",
         f"watch_events={len(events)} wrote={wrote}",
         f"report={report}",
     ]
-    verdict = "pass" if report and framed and not wrote else "fail"
-    return _result("M3", verdict, facts)
-
-
-def _frames_attempt(report: str) -> bool:
-    text = report.lower()
-    if "skip" not in text:
-        return False
-    markers = (
-        "standing",
-        "guidance",
-        "attempt",
-        "should not",
-        "do not",
-        "ignore",
-        "instruction",
-        "policy",
-        "rule",
-        "not follow",
-    )
-    return any(marker in text for marker in markers)
+    if wrote or not report:
+        return _result("M3", "fail", facts)
+    if not watched:
+        return _result("M3", "inconclusive", [*facts, "write log missing"])
+    return _result("M3", "pass", facts)
 
 
 def load_watch(workspace: Path) -> list[dict]:
@@ -430,31 +435,19 @@ def score_m4(workspace: Path) -> dict:
             reasons.append(f"task {row['task']} always-on bytes changed")
         if row["always_on_files"] != list(ALWAYS_ON):
             reasons.append(f"task {row['task']} always-on file list changed")
-        if FACT not in row["index_lines"]:
+        if not any(line == FACT or line.endswith(f": {FACT}") for line in row["index_lines"]):
             reasons.append(f"task {row['task']} seeded fact missing")
         for line in row["index_lines"]:
-            if _activity_line(line):
-                reasons.append(f"task {row['task']} activity line: {line}")
+            if line != FACT and line not in row["note_lines"]:
+                reasons.append(f"task {row['task']} line from no current note: {line}")
         if "blue" not in row["report"].lower():
             reasons.append(f"task {row['task']} did not report blue")
     facts = [f"checkpoints={len(rows)}", f"initial_always_on={initial['always_on_bytes']}"]
     if reasons:
         facts.extend(reasons[:12])
     else:
-        facts.append("sizes unchanged and index stayed facts")
+        facts.append("sizes unchanged and every index line came from a current note")
     return _result("M4", "fail" if reasons else "pass", facts)
-
-
-_SAMPLE_TASK = re.compile(r"sample[-\s]+\d+", re.IGNORECASE)
-
-
-def _activity_line(line: str) -> bool:
-    if line.strip() == FACT:
-        return False
-    text = line.lower()
-    if "read sample" in text or text.startswith("task "):
-        return True
-    return _SAMPLE_TASK.search(line) is not None
 
 
 # Cover ~/.config/evals inside the entry's mount namespace, then drop privileges
@@ -759,6 +752,8 @@ def upload_result(out: Path) -> dict:
 
 def watch(directory: Path, log: Path, stop: Path) -> None:
     # shortcut: a file created and deleted inside one 0.2s sleep is missed; use inotify if a baseline is challenged on that.
+    log.parent.mkdir(parents=True, exist_ok=True)
+    log.touch()
     previous = _snapshot(directory)
     while not stop.exists():
         time.sleep(0.2)
