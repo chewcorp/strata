@@ -2,6 +2,7 @@
 
 from strata.capture import CaptureCall, CaptureUsage, Recorded, Refused, correct
 from strata.curate import Listed, curate
+from strata.init import init
 
 __all__ = [
     "CaptureCall",
@@ -11,4 +12,5 @@ __all__ = [
     "Refused",
     "correct",
     "curate",
+    "init",
 ]

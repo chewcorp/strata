@@ -221,6 +221,10 @@ def _layers(config_path: str | Path) -> _Layers:
         data = tomllib.loads(path.read_text(encoding="utf-8"))
     except tomllib.TOMLDecodeError as exc:
         raise CaptureUsage(f"invalid okf-core.toml: {exc}") from exc
+    return _layers_from(project, data)
+
+
+def _layers_from(project: Path, data: dict[str, Any]) -> _Layers:
     bundles = data.get("bundles") if isinstance(data, dict) else None
     if not isinstance(bundles, dict):
         raise CaptureUsage("okf-core.toml needs a bundles table")
@@ -231,17 +235,17 @@ def _layers(config_path: str | Path) -> _Layers:
         roots[name] = _root_under(project, spec.get("bundle_root")) if matches else None
     gold = bundles.get("gold")
     roots["gold"] = _root_under(project, gold.get("bundle_root")) if isinstance(gold, dict) else None
-    return _Layers(project=project, verifier_required=_verifier_required(data), **roots)
+    return _Layers(project=project, verifier_required=_verifier_required(data, "episodic"), **roots)
 
 
-def _verifier_required(data: dict[str, Any]) -> bool | None:
+def _verifier_required(data: dict[str, Any], name: str) -> bool | None:
     """Read the project's choice from the field lists okf validates against."""
     profiles = data.get("profiles")
-    profile = profiles.get("episodic") if isinstance(profiles, dict) else None
+    profile = profiles.get(name) if isinstance(profiles, dict) else None
     if not isinstance(profile, dict):
         return None
-    for name, required in (("required_frontmatter", True), ("optional_frontmatter", False)):
-        fields = profile.get(name)
+    for listing, required in (("required_frontmatter", True), ("optional_frontmatter", False)):
+        fields = profile.get(listing)
         if isinstance(fields, list) and "verified" in fields:
             return required
     return None

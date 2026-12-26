@@ -14,6 +14,31 @@ okf validate --config fixtures/okf-core.toml --bundle episodic
 okf validate --config fixtures/okf-core.toml --bundle empirical
 ```
 
+## Set up a project
+
+Run this in the project folder:
+
+```sh
+strata init
+```
+
+It adds the episodic, empirical and gold bundles and their profiles to
+`okf-core.toml`, creating the file if needed, and creates the missing bundle
+folders. Settings already in the file are kept, and a second run changes
+nothing. It stops without writing if an existing `episodic`, `empirical` or
+`gold` bundle has a profile or folder strata can't use, or if another bundle
+already uses a folder it would add. Use `--config` for a file elsewhere. The
+gold profile requires no extra fields, because gold comes from upstream. No hooks
+or schedules are written.
+
+It then lists the settings the project still has to choose, and leaves them unset.
+They are whether a correction needs a named verifier, and whether an empirical
+note does. Choose by adding `verified` to `required_frontmatter` or
+`optional_frontmatter` under `[profiles.episodic]` and `[profiles.empirical]`.
+Every run lists what is still unset.
+
+## Layout
+
 The intended project layout is `fixtures/okf-core.toml`. Episodic and empirical are separate directories. `strata correct` writes `{key}/{source-id}.md` in the episodic directory. Each occurrence is its own file, with the title, description, statement and verifier it was recorded with. The count for a key is the number of those files. A second call with the same key and a new source adds a file; the same source again changes nothing. `strata correct` and the MCP adapter still report one correction per key, with that count and every source. A leftover `{key}.md` from the previous layout is still read, and the next new source for that key splits it into occurrence files. A source id of `index` or `log`, in any case, is refused before anything is written. When files for one key differ, the reported text and verifier are those of the occurrence with the earliest `generated.at`, then the smallest source id. An unreadable file fails the read and names the path. `--trigger explicit` and `--trigger hook` write. `--trigger writable` writes nothing and prints a refusal. Other layouts are not supported.
 
 The project decides whether a correction needs a named person as verifier. List `verified` under `[profiles.episodic]` in `okf-core.toml`: in `required_frontmatter` if it is needed, or in `optional_frontmatter` if it isn't. `okf validate` reads the same lists. There is no default: if `verified` is in neither, `strata correct` stops and writes nothing. A verifier that is given is always recorded, and a correction without one has no `verified` field.
