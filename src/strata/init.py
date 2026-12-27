@@ -11,6 +11,7 @@ import tomllib
 from pathlib import Path
 
 from strata.capture import CaptureUsage, _layers_from, _root_under, _verifier_required
+from strata.recall import unset as recall_unset
 
 # Gold is written upstream, so its profile asks for nothing beyond okf's own checks.
 _PROFILES = {
@@ -98,4 +99,4 @@ def unset(config_path: str | Path) -> list[str]:
         f"(needed) or optional_frontmatter (not needed) under [profiles.{name}]"
         for name, what in (("episodic", "a correction"), ("empirical", "an empirical note"))
         if _verifier_required(data, name) is None
-    ]
+    ] + [f"still to choose: {line}" for line in recall_unset(config_path)]

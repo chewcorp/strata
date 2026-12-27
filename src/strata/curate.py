@@ -8,9 +8,10 @@ own record in ``occurrence``, so a later run can count what the note lacks.
 
 from __future__ import annotations
 
-from collections.abc import Collection
+from collections.abc import Collection, Iterator
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 import yaml
 
@@ -110,21 +111,26 @@ def format_listing(results: list[Listed]) -> str:
     return "".join(lines) or "listed: no corrections\n"
 
 
-def _covered(root: Path) -> dict[str, tuple[Path, set[str]]]:
-    """Map each key a current note cites as a whole to that note and the source ids such notes list."""
-    found: dict[str, tuple[Path, set[str]]] = {}
+def _current_notes(root: Path) -> Iterator[tuple[Path, dict[str, Any], str]]:
+    """Yield the path, frontmatter and body of each note that is neither withdrawn nor superseded."""
     for path in sorted(root.rglob("*.md")):
         if path.stem in _RESERVED_KEYS:
             continue
         try:
-            front, _body = _split(path.read_text(encoding="utf-8").replace("\r\n", "\n"))
+            front, body = _split(path.read_text(encoding="utf-8").replace("\r\n", "\n"))
             data = yaml.safe_load(front)
-            sources = data.get("sources")
             current = not data.get("superseded_by") and data.get("status", "stable") in _CURRENT
         except (CaptureUsage, OSError, UnicodeError, yaml.YAMLError, AttributeError) as exc:
-            raise CaptureUsage(f"{path}: empirical note frontmatter is not readable") from exc
-        if not current:
-            continue
+            raise CaptureUsage(f"{path}: note frontmatter is not readable") from exc
+        if current:
+            yield path, data, body
+
+
+def _covered(root: Path) -> dict[str, tuple[Path, set[str]]]:
+    """Map each key a current note cites as a whole to that note and the source ids such notes list."""
+    found: dict[str, tuple[Path, set[str]]] = {}
+    for path, data, _body in _current_notes(root):
+        sources = data.get("sources")
         keys: set[str] = set()
         ids: set[str] = set()
         records: dict[str, set[str]] = {}

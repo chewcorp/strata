@@ -10,6 +10,7 @@ from pathlib import Path
 from strata.capture import CaptureUsage, call_from_mapping, correct, format_report
 from strata.curate import curate, format_listing
 from strata.init import init, unset
+from strata.recall import recall
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -34,6 +35,8 @@ def main(argv: list[str] | None = None) -> int:
     chosen = curate_parser.add_mutually_exclusive_group()
     chosen.add_argument("--key", action="append", default=[], help="copy this correction (repeatable)")
     chosen.add_argument("--from-count", type=int, help="copy corrections with at least this count")
+    recall_parser = sub.add_parser("recall", help="print the project's current memory as one pack")
+    recall_parser.add_argument("--config", required=True, type=Path)
     init_parser = sub.add_parser("init", help="add the three bundles to a project's okf-core.toml")
     init_parser.add_argument("--config", type=Path, default=Path("okf-core.toml"))
     args = parser.parse_args(argv)
@@ -45,6 +48,12 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "curate":
             results = curate(args.config, out=args.out, keys=args.key, from_count=args.from_count)
             sys.stdout.write(format_listing(results))
+            return 0
+        if args.command == "recall":
+            pack = recall(args.config)
+            sys.stdout.write(pack.text)
+            # Kept off standard output, which stays within the limit.
+            sys.stderr.write("".join(f"left out: {path}\n" for path in pack.left_out))
             return 0
         if args.replay is not None:
             if args.key is not None or args.trigger is not None:

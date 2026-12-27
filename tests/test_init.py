@@ -42,6 +42,9 @@ def test_fresh_project_validates_and_a_second_run_changes_nothing(tmp_path: Path
     for name in LAYERS:
         shutil.copytree(FIXTURES / name, tmp_path / name, dirs_exist_ok=True)
         assert "0 errors, 0 warnings" in _okf(config, name).stderr
+    head, order, limit = _cli("init", "--config", str(config)).stdout.splitlines()
+    assert head == "init: no changes" and "Set order" in order and "Set limit_characters" in limit
+    shutil.copy(FIXTURES / "strata.toml", tmp_path)
     assert _cli("init", "--config", str(config)).stdout == "init: no changes\n"
     assert config.read_text(encoding="utf-8") == text
 
