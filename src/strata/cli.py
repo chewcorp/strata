@@ -8,7 +8,7 @@ import sys
 from pathlib import Path
 
 from strata.capture import CaptureUsage, call_from_mapping, correct, format_report
-from strata.curate import curate, format_listing
+from strata.curate import curate, format_listing, supersede
 from strata.init import init, unset
 from strata.recall import recall
 
@@ -29,12 +29,13 @@ def main(argv: list[str] | None = None) -> int:
     correct_parser.add_argument("--source-resource", default="")
     correct_parser.add_argument("--verified-by", default="")
     correct_parser.add_argument("--at", default="")
-    curate_parser = sub.add_parser("curate", help="list corrections, and copy the ones you pick into notes")
+    curate_parser = sub.add_parser("curate", help="list corrections or propose empirical notes")
     curate_parser.add_argument("--config", required=True, type=Path)
     curate_parser.add_argument("--out", type=Path, help="new or empty directory for the copies")
     chosen = curate_parser.add_mutually_exclusive_group()
     chosen.add_argument("--key", action="append", default=[], help="copy this correction (repeatable)")
     chosen.add_argument("--from-count", type=int, help="copy corrections with at least this count")
+    chosen.add_argument("--supersede", nargs=2, metavar=("OLD", "NEW"), help="propose replacing OLD with NEW")
     recall_parser = sub.add_parser("recall", help="print the project's current memory as one pack")
     recall_parser.add_argument("--config", required=True, type=Path)
     init_parser = sub.add_parser("init", help="add the three bundles to a project's okf-core.toml")
@@ -46,6 +47,13 @@ def main(argv: list[str] | None = None) -> int:
             sys.stdout.write("".join(f"init: {line}\n" for line in lines))
             return 0
         if args.command == "curate":
+            if args.supersede:
+                if args.out is None:
+                    raise CaptureUsage("--supersede needs --out")
+                old, new = args.supersede
+                path = supersede(args.config, old, new, out=args.out)
+                sys.stdout.write(f"proposed: {path}  superseded by: {new}\n")
+                return 0
             results = curate(args.config, out=args.out, keys=args.key, from_count=args.from_count)
             sys.stdout.write(format_listing(results))
             return 0

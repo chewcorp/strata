@@ -1,4 +1,4 @@
-"""List each correction with its count, and copy the ones a project picks into notes.
+"""List corrections and propose new or superseding changes to empirical notes.
 
 The live bundles are only read. Copies go to the output directory the caller
 names, with the recorded text as it is. A note covers a correction when one of
@@ -21,6 +21,7 @@ from strata.capture import (
     _citations,
     _clock,
     _Entry,
+    _Layers,
     _layers,
     _ranked,
     _Source,
@@ -67,13 +68,7 @@ def curate(
     corrections = list_corrections(layers.episodic)
     if missing := sorted(set(keys) - {entry.key for entry in corrections}):
         raise CaptureUsage(f"no correction has the key {', '.join(missing)}")
-    target = Path(out).resolve() if out is not None else None
-    if target is not None:
-        for live in (layers.episodic, layers.empirical, layers.gold):
-            if live is not None and target.is_relative_to(live):
-                raise CaptureUsage(f"output directory is inside a live bundle: {target}")
-        if target.exists() and (not target.is_dir() or any(target.iterdir())):
-            raise CaptureUsage(f"output directory is not empty: {target}")
+    target = _output(layers, out) if out is not None else None
 
     covered = _covered(layers.empirical)
     taken = {path.stem.casefold() for path in layers.empirical.glob("*.md")}
@@ -96,6 +91,42 @@ def curate(
         destination.parent.mkdir(parents=True, exist_ok=True)
         destination.write_text(text, encoding="utf-8", newline="\n")
     return results
+
+
+def _output(layers: _Layers, out: str | Path) -> Path:
+    target = Path(out).resolve()
+    for live in (layers.episodic, layers.empirical, layers.gold):
+        if live is not None and target.is_relative_to(live):
+            raise CaptureUsage(f"output directory is inside a live bundle: {target}")
+    if target.exists() and (not target.is_dir() or any(target.iterdir())):
+        raise CaptureUsage(f"output directory is not empty: {target}")
+    return target
+
+
+def supersede(config_path: str | Path, old: str, new: str, *, out: str | Path) -> Path:
+    """Propose a replacement by copying only the outdated note, at its original relative path."""
+    layers = _layers(config_path)
+    root = layers.empirical
+    if root is None:
+        raise CaptureUsage("superseding needs an empirical bundle in okf-core.toml")
+    target = _output(layers, out)
+    if old == new:
+        raise CaptureUsage("a note cannot supersede itself")
+    notes = {}
+    for path, data, body in _current_notes(root):
+        name = path.relative_to(root).with_suffix("").as_posix()
+        if name in (old, new):
+            notes[name] = path, data, body
+    for name in (old, new):
+        if name not in notes:
+            raise CaptureUsage(f"no current empirical note named {name}")
+    path, data, body = notes[old]
+    data.update(status="deprecated", superseded_by=[new])
+    front = yaml.safe_dump(data, sort_keys=False, allow_unicode=True)
+    destination = target / path.relative_to(root)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    destination.write_text(f"---\n{front}---\n\n{body}\n", encoding="utf-8", newline="\n")
+    return destination
 
 
 def format_listing(results: list[Listed]) -> str:

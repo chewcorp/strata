@@ -11,6 +11,7 @@ import yaml
 from strata.capture import CaptureUsage
 from strata.curate import curate
 from test_capture import (
+    FIXTURES,
     _cli,
     _document,
     _explicit,
@@ -39,9 +40,9 @@ def _adopt(config: Path, out: Path, *keys: str) -> None:
     shutil.copytree(out, config.parent / "empirical", dirs_exist_ok=True)
 
 
-def _hand_note(config: Path, name: str, *sources: dict[str, str]) -> None:
+def _hand_note(config: Path, name: str, *sources: dict[str, str], kind: str = "note") -> None:
     front = {
-        "type": "note", "title": name, "description": "Written by hand.", "status": "stable", "superseded_by": [],
+        "type": kind, "title": name, "description": "Written by hand.", "status": "stable", "superseded_by": [],
         "sources": list(sources), "generated": {"by": "human:ann", "at": "2026-12-01T00:00:00Z"},
     }
     cited = "".join(f"[^{source['id']}]" for source in sources)
@@ -107,6 +108,9 @@ def test_count_copies_only_corrections_that_reach_it(tmp_path: Path) -> None:
     [
         (["--out", "out", "--key", KEY, "--key", "absent"], "no correction has the key absent"),
         (["--out", "out"], "copying needs"),
+        (["--supersede", "old", "new"], "needs --out"),
+        (["--supersede", "old", "new", "--out", "empirical/new"], "output directory is"),
+        (["--supersede", "old", "new", "--key", KEY], "not allowed with"),
         (["--key", KEY], "copying needs"),
         (["--out", "out", "--from-count", "0"], "at least 1"),
         (["--out", "out", "--key", KEY, "--from-count", "2"], "not allowed with"),
@@ -228,3 +232,59 @@ def test_unreadable_empirical_note_stops_the_run(tmp_path: Path) -> None:
     with pytest.raises(CaptureUsage, match="bad.md"):
         curate(config, out=tmp_path / "out", keys=[KEY])
     assert not (tmp_path / "out").exists()
+
+
+@pytest.mark.parametrize(("old_type", "new_type"), [("note", "note"), ("note", "guide"), ("guide", "note")])
+def test_supersede_proposes_only_the_old_note_and_recall_skips_it_after_adoption(
+    tmp_path: Path, old_type: str, new_type: str
+) -> None:
+    live = tmp_path / "live"
+    config = _project(live)
+    shutil.copy(FIXTURES / "strata.toml", live)
+    (live / "empirical" / "topic").mkdir()
+    _hand_note(config, "topic/old", {"id": "one", "resource": "First observation."}, kind=old_type)
+    _hand_note(config, "new", {"id": "two", "resource": "Later observation."}, kind=new_type)
+    before = _snapshot(live, dotfiles=True)
+    out = tmp_path / "proposal"
+    result = _cli("curate", "--config", str(config), "--out", str(out), "--supersede", "topic/old", "new")
+
+    assert result.returncode == 0, result.stderr
+    assert _snapshot(live, dotfiles=True) == before
+    assert list(_snapshot(out, dotfiles=True)) == ["topic/old.md"]
+    front, body = _document(live / "empirical/topic/old.md")
+    assert _document(out / "topic/old.md") == ({**front, "status": "deprecated", "superseded_by": ["new"]}, body)
+
+    applied = tmp_path / "applied"
+    shutil.copytree(live, applied)
+    shutil.copytree(out, applied / "empirical", dirs_exist_ok=True)
+    assert "0 errors, 0 warnings" in _okf(applied / config.name, "empirical").stderr
+    pack = _cli("recall", "--config", str(applied / config.name))
+    assert pack.returncode == 0, pack.stderr
+    assert "=== empirical/new.md ===" in pack.stdout
+    assert "topic/old" not in pack.stdout
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "message"),
+    [
+        ("missing", "new", "no current empirical note named missing"),
+        ("old", "missing", "no current empirical note named missing"),
+        ("old", "old", "cannot supersede itself"),
+        ("old", "retired", "no current empirical note named retired"),
+    ],
+)
+def test_invalid_replacement_writes_nothing(tmp_path: Path, old: str, new: str, message: str) -> None:
+    config = _project(tmp_path)
+    _hand_note(config, "old", {"id": "one", "resource": "Observation."})
+    original = tmp_path / "empirical/old.md"
+    shutil.copy(original, tmp_path / "empirical/new.md")
+    retired = tmp_path / "empirical/retired.md"
+    retired.write_text(original.read_text(encoding="utf-8").replace("status: stable", "status: deprecated"), encoding="utf-8")
+    before = _snapshot(tmp_path, dotfiles=True)
+    out = tmp_path / "proposal"
+    result = _cli("curate", "--config", str(config), "--out", str(out), "--supersede", old, new)
+
+    assert result.returncode == 2
+    assert message in result.stderr
+    assert not out.exists()
+    assert _snapshot(tmp_path, dotfiles=True) == before
