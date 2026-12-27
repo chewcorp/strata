@@ -40,9 +40,9 @@ def _adopt(config: Path, out: Path, *keys: str) -> None:
     shutil.copytree(out, config.parent / "empirical", dirs_exist_ok=True)
 
 
-def _hand_note(config: Path, name: str, *sources: dict[str, str]) -> None:
+def _hand_note(config: Path, name: str, *sources: dict[str, str], kind: str = "note") -> None:
     front = {
-        "type": "note", "title": name, "description": "Written by hand.", "status": "stable", "superseded_by": [],
+        "type": kind, "title": name, "description": "Written by hand.", "status": "stable", "superseded_by": [],
         "sources": list(sources), "generated": {"by": "human:ann", "at": "2026-12-01T00:00:00Z"},
     }
     cited = "".join(f"[^{source['id']}]" for source in sources)
@@ -234,13 +234,16 @@ def test_unreadable_empirical_note_stops_the_run(tmp_path: Path) -> None:
     assert not (tmp_path / "out").exists()
 
 
-def test_supersede_proposes_only_the_old_note_and_recall_skips_it_after_adoption(tmp_path: Path) -> None:
+@pytest.mark.parametrize(("old_type", "new_type"), [("note", "note"), ("note", "guide"), ("guide", "note")])
+def test_supersede_proposes_only_the_old_note_and_recall_skips_it_after_adoption(
+    tmp_path: Path, old_type: str, new_type: str
+) -> None:
     live = tmp_path / "live"
     config = _project(live)
     shutil.copy(FIXTURES / "strata.toml", live)
     (live / "empirical" / "topic").mkdir()
-    _hand_note(config, "topic/old", {"id": "one", "resource": "First observation."})
-    _hand_note(config, "new", {"id": "two", "resource": "Later observation."})
+    _hand_note(config, "topic/old", {"id": "one", "resource": "First observation."}, kind=old_type)
+    _hand_note(config, "new", {"id": "two", "resource": "Later observation."}, kind=new_type)
     before = _snapshot(live, dotfiles=True)
     out = tmp_path / "proposal"
     result = _cli("curate", "--config", str(config), "--out", str(out), "--supersede", "topic/old", "new")

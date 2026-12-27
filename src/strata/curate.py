@@ -115,7 +115,7 @@ def supersede(config_path: str | Path, old: str, new: str, *, out: str | Path) -
     notes = {}
     for path, data, body in _current_notes(root):
         name = path.relative_to(root).with_suffix("").as_posix()
-        if name in (old, new) and data.get("type") == "note":
+        if name in (old, new):
             notes[name] = path, data, body
     for name in (old, new):
         if name not in notes:
