@@ -90,6 +90,21 @@ source ids without `occurrence` are matched by id, and citing one occurrence's
 file doesn't count as citing the correction. Leave a correction that has a note
 as it is in episodic, because `strata correct` refuses a repeat of a superseded one.
 
+## Propose replacing an empirical note
+
+When a newer note replaces an older one, name both in that order. Use paths
+relative to the empirical bundle, without `.md`. Both notes must be current.
+
+```sh
+strata curate --config okf-core.toml --out proposal --supersede old-name new-name
+```
+
+This writes only `proposal/old-name.md`, with `status: deprecated` and
+`superseded_by: [new-name]`. The same output directory rules apply as for
+copies. Review the proposal and copy it over the old file in the empirical
+bundle to apply it. Both files remain, and recall skips the old note.
+Strata never chooses a replacement.
+
 ## Print current memory
 
 `strata recall` prints the project's current memory as one pack, for an agent to
