@@ -80,6 +80,7 @@ def init(config_path: str | Path) -> list[str]:
             raise CaptureUsage(f"bundle {name!r} needs a folder, but a file is in the way: {root}")
         if not root.exists():
             folders.append(root)
+    recall_unset(path)  # An unreadable strata.toml stops here, before anything is written.
 
     for root in folders:
         root.mkdir(parents=True, exist_ok=True)

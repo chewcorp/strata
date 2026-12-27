@@ -89,3 +89,10 @@ def test_conflict_stops_before_anything_is_written(tmp_path: Path, text: str) ->
     with pytest.raises(CaptureUsage):
         init(config)
     assert (sorted(tmp_path.rglob("*")), _snapshot(tmp_path)) == before
+
+
+def test_an_unreadable_strata_toml_stops_before_anything_is_written(tmp_path: Path) -> None:
+    (tmp_path / "strata.toml").write_text("not toml", encoding="utf-8")
+    result = _cli("init", "--config", str(tmp_path / "okf-core.toml"))
+    assert result.returncode == 2 and "cannot read" in result.stderr
+    assert [path.name for path in tmp_path.iterdir()] == ["strata.toml"]
