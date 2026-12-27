@@ -93,7 +93,8 @@ def _replay(config: Path, transcript: Path) -> str:
     if not transcript.is_file():
         raise CaptureUsage(f"transcript does not exist: {transcript}")
     reports: list[str] = []
-    lines = transcript.read_text(encoding="utf-8").splitlines()
+    # JSON strings can contain literal Unicode separators such as U+2028.
+    lines = transcript.read_text(encoding="utf-8").split("\n")
     for line_number, line in enumerate(lines, start=1):
         if line.strip() == "":
             continue

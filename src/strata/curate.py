@@ -193,7 +193,7 @@ def _unused(name: str, taken: set[str]) -> str:
 def _render_note(entry: _Entry, occurrences: list[_Entry]) -> str:
     address = f"{_EPISODIC}{entry.key}"
     marker = _Source(_unused(entry.key, {source.id.casefold() for source in entry.sources}), address)
-    sources: dict[str, dict[str, str]] = {}
+    sources: dict[str, dict[str, object]] = {}
     paragraphs: list[str] = []
     for occurrence in occurrences:
         fresh = tuple(source for source in occurrence.sources if source.id not in sources)
@@ -201,6 +201,7 @@ def _render_note(entry: _Entry, occurrences: list[_Entry]) -> str:
             sources[source.id] = {
                 "id": source.id,
                 "resource": source.resource,
+                "evidence": source.evidence,
                 "occurrence": f"{address}/{source.id}",
                 "title": occurrence.title,
                 "description": occurrence.description,
@@ -218,7 +219,8 @@ def _render_note(entry: _Entry, occurrences: list[_Entry]) -> str:
             "generated": {"by": CURATED_BY, "at": _clock("")},
         },
         sort_keys=False,
-        allow_unicode=True,
+        # Escape U+0085 in excerpts so YAML readers don't fold it into a space.
+        allow_unicode=False,
     )
     body = "\n\n".join([*paragraphs, f"Copied from `{address}`.{_citations((marker,))}"])
     return f"---\n{front}---\n\n{body}\n"

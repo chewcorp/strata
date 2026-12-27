@@ -187,3 +187,31 @@ def test_failed_publish_leaves_neither_half(tmp_path: Path, monkeypatch: pytest.
     with pytest.raises(OSError, match="publish failed"):
         correct(config, replace(_explicit(), evidence_excerpt="low"))
     assert _snapshot(tmp_path, dotfiles=True) == before
+
+
+def test_replay_uses_physical_lines_and_copies_exact_evidence(tmp_path: Path) -> None:
+    config = _project(tmp_path / "live")
+    excerpt = "noon\u2028afternoon\u0085evening\u2029night"
+    common = {**vars(_explicit()), "key": "gauge", "source_by": "meter"}
+    records = [
+        {**common, "source_id": "A", "evidence_ref": "archive/gauge", "evidence_version": "01"},
+        {**common, "source_id": "B", "evidence_excerpt": excerpt},
+    ]
+    replay = tmp_path / "events.jsonl"
+    for escaped, action in ((False, "written"), (True, "present")):
+        replay.write_text("\r\n".join(json.dumps(row, ensure_ascii=escaped) for row in records))
+        result = _cli("correct", "--config", str(config), "--replay", str(replay))
+        assert result.returncode == 0, result.stderr
+        assert result.stdout.count(f"correct: {action}") == 2
+
+    before = _snapshot(config.parent, dotfiles=True)
+    out = tmp_path / "copies"
+    result = _cli("curate", "--config", str(config), "--out", str(out), "--key", "gauge")
+    assert result.returncode == 0, result.stderr
+    front, _ = _document(out / "gauge.md")
+    a, b, marker = front["sources"]
+    assert a["evidence"] == {"kind": "reference", "ref": "archive/gauge", "version": "01", "by": "meter"}
+    assert b["evidence"] == {"kind": "excerpt", "excerpt": excerpt, "by": "meter"}
+    assert marker == {"id": "gauge", "resource": "episodic/gauge"}
+    assert "verified" not in front
+    assert _snapshot(config.parent, dotfiles=True) == before
