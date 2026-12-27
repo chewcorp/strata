@@ -9,7 +9,7 @@ import yaml
 
 from strata.capture import CaptureUsage
 from strata.recall import recall
-from test_capture import _cli, _okf, _project, _snapshot
+from test_capture import _cli, _legacy_specimen, _okf, _project, _snapshot
 from test_curate import KEY, _adopt, _record
 
 ALL = 100_000
@@ -109,6 +109,14 @@ def test_an_empty_store_says_so(tmp_path: Path) -> None:
     (tmp_path / "empirical").rmdir()
     result = _cli("recall", "--config", str(config))
     assert (result.returncode, result.stdout) == (0, "recall: there is no memory\n")
+    with pytest.raises(CaptureUsage, match="too small"):
+        recall(_choose(config, ["count"], len(result.stdout) - 1))
+
+
+def test_a_correction_in_the_previous_layout_is_named_by_its_file(tmp_path: Path) -> None:
+    config = _choose(_project(tmp_path), ["count"])
+    (tmp_path / "episodic" / f"{KEY}.md").write_text(_legacy_specimen(), encoding="utf-8")
+    assert _paths(recall(config).text) == [f"episodic/{KEY}.md"]
 
 
 @pytest.mark.parametrize(

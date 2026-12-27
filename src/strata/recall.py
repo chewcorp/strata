@@ -17,6 +17,7 @@ from strata.curate import _covered, _current_notes
 
 SETTINGS = "strata.toml"
 _LAYERS = ("empirical", "gold", "episodic")
+_EMPTY = "recall: there is no memory\n"
 _CHOICES = (*_LAYERS, "verified", "count")
 _NEEDED = {
     "order": f"the order of the pack. Set order, a list from {', '.join(_CHOICES)}",
@@ -55,8 +56,11 @@ def recall(config_path: str | Path) -> Pack:
         raise CaptureUsage(f"limit_characters in {SETTINGS} must be a whole number above 0")
 
     items = sorted(_items(config_path), key=lambda item: (*(_rank(item, name) for name in order), item.path))
+    too_small = CaptureUsage(f"limit_characters in {SETTINGS} is too small to print anything: {limit}")
     if not items:
-        return Pack("recall: there is no memory\n", [])
+        if len(_EMPTY) > limit:
+            raise too_small
+        return Pack(_EMPTY, [])
     texts = [_render(item) for item in items]
     size = sum(map(len, texts))
     for kept in range(len(items), -1, -1):
@@ -65,7 +69,7 @@ def recall(config_path: str | Path) -> Pack:
         if size + len(note) <= limit:
             return Pack("".join(texts[:kept]) + note, [item.path for item in items[kept:]])
         size -= len(texts[kept - 1])
-    raise CaptureUsage(f"limit_characters in {SETTINGS} is too small to print anything: {limit}")
+    raise too_small
 
 
 def unset(config_path: str | Path) -> list[str]:
@@ -108,10 +112,11 @@ def _items(config_path: str | Path) -> list[_Item]:
     ]
     if layers.episodic is not None:
         covered = _covered(layers.empirical)
+        folder = layers.episodic.relative_to(layers.project).as_posix()
         items += [
             _Item(
                 layer="episodic",
-                path=(layers.episodic / entry.key).relative_to(layers.project).as_posix(),
+                path=f"{folder}/{entry.key}" + ("" if (layers.episodic / entry.key).is_dir() else ".md"),
                 title=entry.title,
                 body=entry.statement,
                 sources=[f"{source.id}: {source.resource}" for source in entry.sources],
