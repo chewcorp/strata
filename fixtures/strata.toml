@@ -1,0 +1,7 @@
+# The project's own choices for `strata recall`. strata has no default for either.
+
+[recall]
+# Each name puts what it matches first, and earlier names win.
+order = ["empirical", "gold", "episodic", "verified", "count"]
+# Everything recall prints to standard output stays within this.
+limit_characters = 8000

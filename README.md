@@ -35,6 +35,8 @@ It then lists the settings the project still has to choose, and leaves them unse
 They are whether a correction needs a named verifier, and whether an empirical
 note does. Choose by adding `verified` to `required_frontmatter` or
 `optional_frontmatter` under `[profiles.episodic]` and `[profiles.empirical]`.
+The order and size limit of `strata recall` are also listed; they go in
+`strata.toml`, described under [Print current memory](#print-current-memory).
 Every run lists what is still unset.
 
 ## Layout
@@ -87,6 +89,54 @@ while its `status` is `draft` or `stable` and `superseded_by` is empty. In a not
 source ids without `occurrence` are matched by id, and citing one occurrence's
 file doesn't count as citing the correction. Leave a correction that has a note
 as it is in episodic, because `strata correct` refuses a repeat of a superseded one.
+
+## Print current memory
+
+`strata recall` prints the project's current memory as one pack, for an agent to
+read, and writes nothing:
+
+```sh
+strata recall --config okf-core.toml
+```
+
+It reads every note in the empirical bundle, and in the gold bundle if there is
+one, and every correction in the episodic bundle if there is one. It leaves out
+notes that are deprecated or superseded. Each item has its path, title, layer,
+bundle, sources and verifiers, then its text, and a correction also has its count.
+A correction that a current empirical note cites is printed once, as the note.
+Strata doesn't search or choose by task.
+
+The project sets the order and the size limit in `strata.toml`, in the same
+folder as `okf-core.toml`. They have a file of their own because okf refuses a
+config with settings it doesn't know. Neither has a default: if one is missing,
+the command stops and names it.
+
+```toml
+[recall]
+order = ["empirical", "gold", "episodic", "verified", "count"]
+limit_characters = 8000
+```
+
+`order` takes any of these names. Each puts what it matches first, and earlier
+names win:
+
+| Name | Comes first |
+| --- | --- |
+| `empirical`, `gold`, `episodic` | Items from that layer |
+| `verified` | Items a person verified, recorded as `human:<id>` |
+| `count` | Corrections with the highest count. Notes have no count, so they come last |
+
+Items that are equal on every name are sorted by path. In some gold bundles no
+note carries a `verified` field, so a project that orders by verification alone
+puts gold last.
+
+Standard output never exceeds `limit_characters`. At the first item that doesn't
+fit, the pack stops and ends with a line saying how many items were left out.
+Their paths go to standard error, in order.
+
+A note without readable frontmatter stops the command and is named. So does a
+correction whose `status` or `superseded_by` was edited by hand, because strata
+keeps no withdrawn corrections.
 
 ## Corrections MCP (local synthetic fixture)
 
