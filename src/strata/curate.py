@@ -122,7 +122,7 @@ def supersede(config_path: str | Path, old: str, new: str, *, out: str | Path) -
             raise CaptureUsage(f"no current empirical note named {name}")
     path, data, body = notes[old]
     data.update(status="deprecated", superseded_by=[new])
-    front = yaml.safe_dump(data, sort_keys=False, allow_unicode=True)
+    front = yaml.safe_dump(data, sort_keys=False, allow_unicode=False)
     destination = target / path.relative_to(root)
     destination.parent.mkdir(parents=True, exist_ok=True)
     destination.write_text(f"---\n{front}---\n\n{body}\n", encoding="utf-8", newline="\n")

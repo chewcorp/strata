@@ -234,15 +234,29 @@ def test_unreadable_empirical_note_stops_the_run(tmp_path: Path) -> None:
     assert not (tmp_path / "out").exists()
 
 
-@pytest.mark.parametrize(("old_type", "new_type"), [("note", "note"), ("note", "guide"), ("guide", "note")])
+@pytest.mark.parametrize(
+    ("old_type", "new_type", "excerpt"),
+    [
+        ("note", "note", None),
+        ("note", "guide", None),
+        ("guide", "note", None),
+        ("note", "note", "afternoon\u0085evening"),
+        ("note", "note", "afternoon\u2028evening"),
+    ],
+)
 def test_supersede_proposes_only_the_old_note_and_recall_skips_it_after_adoption(
-    tmp_path: Path, old_type: str, new_type: str
+    tmp_path: Path, old_type: str, new_type: str, excerpt: str | None
 ) -> None:
     live = tmp_path / "live"
     config = _project(live)
     shutil.copy(FIXTURES / "strata.toml", live)
     (live / "empirical" / "topic").mkdir()
-    _hand_note(config, "topic/old", {"id": "one", "resource": "First observation."}, kind=old_type)
+    if excerpt is None:
+        _hand_note(config, "topic/old", {"id": "one", "resource": "First observation."}, kind=old_type)
+    else:
+        _record(config, "old", "one", evidence_excerpt=excerpt)
+        _adopt(config, tmp_path / "copies", "old")
+        (live / "empirical/old.md").rename(live / "empirical/topic/old.md")
     _hand_note(config, "new", {"id": "two", "resource": "Later observation."}, kind=new_type)
     before = _snapshot(live, dotfiles=True)
     out = tmp_path / "proposal"
@@ -257,6 +271,9 @@ def test_supersede_proposes_only_the_old_note_and_recall_skips_it_after_adoption
     applied = tmp_path / "applied"
     shutil.copytree(live, applied)
     shutil.copytree(out, applied / "empirical", dirs_exist_ok=True)
+    if excerpt is not None:
+        retired, _ = _document(applied / "empirical/topic/old.md")
+        assert retired["sources"][0]["evidence"]["excerpt"] == excerpt
     assert "0 errors, 0 warnings" in _okf(applied / config.name, "empirical").stderr
     pack = _cli("recall", "--config", str(applied / config.name))
     assert pack.returncode == 0, pack.stderr
