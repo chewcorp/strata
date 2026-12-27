@@ -44,6 +44,8 @@ def main() -> None:
 
 def _public(entry: object) -> dict:
     payload = asdict(entry)
+    # Keep the adapter's source contract limited to the original citation.
+    payload["sources"] = [{"id": s["id"], "resource": s["resource"]} for s in payload["sources"]]
     payload["count"] = len(payload["sources"])
     payload["invocations"] = payload.pop("extras").get("invocations", {})
     return payload

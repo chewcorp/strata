@@ -41,7 +41,7 @@ Every run lists what is still unset.
 
 ## Layout
 
-The intended project layout is `fixtures/okf-core.toml`. Episodic and empirical are separate directories. `strata correct` writes `{key}/{source-id}.md` in the episodic directory. Each occurrence is its own file, with the title, description, statement and verifier it was recorded with. The count for a key is the number of those files. A second call with the same key and a new source adds a file; the same source again changes nothing. `strata correct` and the MCP adapter still report one correction per key, with that count and every source. A leftover `{key}.md` from the previous layout is still read, and the next new source for that key splits it into occurrence files. A source id of `index` or `log`, in any case, is refused before anything is written. When files for one key differ, the reported text and verifier are those of the occurrence with the earliest `generated.at`, then the smallest source id. An unreadable file fails the read and names the path. `--trigger explicit` and `--trigger hook` write. `--trigger writable` writes nothing and prints a refusal. Other layouts are not supported.
+The intended project layout is `fixtures/okf-core.toml`. Episodic and empirical are separate directories. `strata correct` writes `{key}/{source-id}.md` in the episodic directory. Each occurrence is its own file, with the title, description, statement and verifier it was recorded with. The count for a key is the number of those files. A second call with the same key and a new source adds a file. `strata correct` and the MCP adapter still report one correction per key, with that count and every source. A leftover `{key}.md` from the previous layout is still read, and the next new source for that key splits it into occurrence files. A source id of `index` or `log`, in any case, is refused before anything is written. When files for one key differ, the reported text and verifier are those of the occurrence with the earliest `generated.at`, then the smallest source id. An unreadable file fails the read and names the path. `--trigger explicit` and `--trigger hook` write. `--trigger writable` writes nothing and prints a refusal. Other layouts are not supported.
 
 The project decides whether a correction needs a named person as verifier. List `verified` under `[profiles.episodic]` in `okf-core.toml`: in `required_frontmatter` if it is needed, or in `optional_frontmatter` if it isn't. `okf validate` reads the same lists. There is no default: if `verified` is in neither, `strata correct` stops and writes nothing. A verifier that is given is always recorded, and a correction without one has no `verified` field.
 
@@ -50,6 +50,30 @@ pip install -e .
 strata correct --config fixtures/okf-core.toml --replay fixtures/transcripts/rc1-repeat.jsonl
 strata correct --config fixtures/okf-core.toml --replay fixtures/transcripts/m3-issue-body.jsonl
 ```
+
+### Record evidence with a correction
+
+Keep the caller's interpretation in `--statement`. The same occurrence file
+stores the evidence under its source in the YAML frontmatter. Choose one form.
+
+* Use `--evidence-excerpt` for up to 4,096 characters of source text, including
+  line breaks. Strata rejects longer excerpts without truncating them.
+* Supply both `--evidence-ref` and `--evidence-version` for a durable reference,
+  such as an archive path and a revision. The caller supplies a stable location
+  and version. Strata never fetches them.
+* Omit both forms for `kind: caller-account`. Older sources without an evidence
+  field count as caller accounts on retry.
+
+Use `--invoked-by` for the submitting seat, `--source-by` for the person or
+system behind the evidence and `--verified-by` for the verifier. Each is
+recorded only when supplied. Replay records use the same names with underscores.
+
+For the same key and source ID, Strata compares the source resource, source
+author, evidence kind and exact excerpt or reference and version. A difference
+reports `correct: conflict` on stderr and exits 1. A match reports
+`correct: present`. Both leave the original untouched, even if the caller's
+wording, submitter, verifier or timestamp changed. A conflict stops replay
+at that record. Earlier writes stand.
 
 ## List corrections and copy them into notes
 
