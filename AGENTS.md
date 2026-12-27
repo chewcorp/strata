@@ -1,4 +1,4 @@
-<!-- kitchen-cook-block v20 (source: chewcorp/kitchen docs/cook-block.md; copy verbatim) -->
+<!-- kitchen-cook-block v21 (source: chewcorp/kitchen docs/cook-block.md; copy verbatim) -->
 
 ## Cook rules
 
@@ -44,6 +44,17 @@
   gives a reason after it, put the reason on its own line.
 - Keep each PR to 500 changed lines. Land a larger card as linked small PRs, each
   with its own proof, and list them in your plan.
+- **Host sessions.** Open Remote Control on a host only for a step that needs
+  that host, and end the session when that step finishes. Say on the card that
+  it ended. A later host step opens a new session. The card and its repo own
+  the work, never the host.
+- **Consent covers access.** Russell, 26 Dec: "If I have consented to the work,
+  then I have consented to the access." Raise no access card and ask for no
+  typed yes for work he has agreed. Use a route that raises no card, such as a
+  preapproved folder or an agent already on that host. If there is none, hand
+  it to the coordinator, who keeps ownership, finds the way through and names
+  the next step and who takes it; never just wait. This never gets round a
+  permission check that refused a step, and amber and red merges stay his.
 - If something blocks you, comment on the PR (or the Linear card if there is no
   PR yet). Say what blocks you, the options, and which one you recommend. Then
   carry on with every part that is not blocked. Never end a session on a

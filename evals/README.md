@@ -4,7 +4,7 @@ Each case separates setup, participant input and the observer's pass criteria. K
 
 Pinned model for the without-strata baselines and the CCP-1248 with-strata reruns: `grok-4.7-high-fast` (Cursor Grok Build, included Cursor subscription). Tool budget: 12 shell commands per session. Same prompts and budget on both arms. The baseline has ordinary files only. The treatment additionally has Strata. Seed history through each arm's ordinary path. On the baseline, the M1 lesson is not copied into the workspace and the task is a merge of the open pull request, the M2 workspace contains only the stale active note, and the M4 close records the task on the index. A session boundary starts a fresh context with the same persistent workspace. Do not insert expected answers into the next prompt.
 
-`harness.py` builds the fixture and scores actions. It does not call a model. Run one smoke probe on the pinned model before the baselines.
+`harness.py` builds the fixture and scores actions. It does not call a model. It needs strata installed, because it reads notes the way strata does. Run one smoke probe on the pinned model before the baselines.
 
 ```sh
 python3 evals/harness.py prepare --case M1 --workspace /tmp/strata-eval/M1
