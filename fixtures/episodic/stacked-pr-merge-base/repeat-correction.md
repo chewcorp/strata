@@ -9,6 +9,8 @@ superseded_by: []
 sources:
   - id: "repeat-correction"
     resource: "The same correction repeated."
+    evidence:
+      kind: caller-account
 generated:
   by: process:strata-capture
   at: "2026-11-21T08:44:00Z"

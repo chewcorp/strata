@@ -7,7 +7,7 @@ import json
 import sys
 from pathlib import Path
 
-from strata.capture import CaptureUsage, call_from_mapping, correct, format_report
+from strata.capture import MAX_EXCERPT, CaptureConflict, CaptureUsage, call_from_mapping, correct, format_report
 from strata.curate import curate, format_listing, supersede
 from strata.init import init, unset
 from strata.recall import recall
@@ -27,6 +27,11 @@ def main(argv: list[str] | None = None) -> int:
     correct_parser.add_argument("--statement", default="")
     correct_parser.add_argument("--source-id", default="")
     correct_parser.add_argument("--source-resource", default="")
+    correct_parser.add_argument("--invoked-by", help="seat submitting the correction")
+    correct_parser.add_argument("--source-by", help="person or system the evidence came from")
+    correct_parser.add_argument("--evidence-excerpt", help=f"source text, up to {MAX_EXCERPT} characters")
+    correct_parser.add_argument("--evidence-ref", help="durable source reference, requires --evidence-version")
+    correct_parser.add_argument("--evidence-version", help="revision of --evidence-ref")
     correct_parser.add_argument("--verified-by", default="")
     correct_parser.add_argument("--at", default="")
     curate_parser = sub.add_parser("curate", help="list corrections or propose empirical notes")
@@ -64,29 +69,19 @@ def main(argv: list[str] | None = None) -> int:
             sys.stderr.write("".join(f"left out: {path}\n" for path in pack.left_out))
             return 0
         if args.replay is not None:
-            if args.key is not None or args.trigger is not None:
+            if any(value is not None for value in (
+                args.key, args.trigger, args.invoked_by, args.source_by,
+                args.evidence_excerpt, args.evidence_ref, args.evidence_version,
+            )):
                 raise CaptureUsage("pass either --replay or one correction")
             sys.stdout.write(_replay(args.config, args.replay))
             return 0
         if args.key is None or args.trigger is None:
             raise CaptureUsage("pass --replay, or pass --key and --trigger")
-        outcome = correct(
-            args.config,
-            call_from_mapping(
-                {
-                    "trigger": args.trigger,
-                    "bundle": args.bundle,
-                    "key": args.key,
-                    "title": args.title,
-                    "description": args.description,
-                    "statement": args.statement,
-                    "source_id": args.source_id,
-                    "source_resource": args.source_resource,
-                    "verified_by": args.verified_by,
-                    "at": args.at,
-                }
-            ),
-        )
+        outcome = correct(args.config, call_from_mapping(vars(args)))
+    except CaptureConflict as exc:
+        sys.stderr.write(f"correct: conflict\nreason: {exc}\nwritten: false\n")
+        return 1
     except CaptureUsage as exc:
         sys.stderr.write(f"strata: {exc}\n")
         return 2

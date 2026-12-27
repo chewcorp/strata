@@ -13,8 +13,9 @@ import json
 import os
 import re
 import tempfile
+import textwrap
 import tomllib
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Mapping
@@ -22,6 +23,7 @@ from typing import Any, Mapping
 import yaml
 
 GENERATED_BY = "process:strata-capture"
+MAX_EXCERPT = 4096
 WRITE_TRIGGERS = frozenset({"explicit", "hook"})
 _KEY = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 _RESERVED_KEYS = frozenset({"index", "log"})
@@ -52,11 +54,20 @@ _TEXT_FIELDS = (
     "source_resource",
     "verified_by",
     "at",
+    "invoked_by",
+    "source_by",
+    "evidence_excerpt",
+    "evidence_ref",
+    "evidence_version",
 )
 
 
 class CaptureUsage(Exception):
     """The call cannot be applied. Nothing was written."""
+
+
+class CaptureConflict(CaptureUsage):
+    """The source is already recorded with different evidence."""
 
 
 @dataclass(frozen=True)
@@ -72,6 +83,10 @@ class CaptureCall:
     verified_by: str = ""
     at: str = ""
     invoked_by: str = ""
+    source_by: str = ""
+    evidence_excerpt: str | None = None
+    evidence_ref: str | None = None
+    evidence_version: str | None = None
 
 
 @dataclass(frozen=True)
@@ -93,6 +108,7 @@ class Refused:
 class _Source:
     id: str
     resource: str
+    evidence: dict[str, str] = field(default_factory=lambda: {"kind": "caller-account"})
 
 
 @dataclass(frozen=True)
@@ -143,13 +159,13 @@ def call_from_mapping(data: Mapping[str, Any]) -> CaptureCall:
         raise CaptureUsage("correction record needs a trigger")
     fields: dict[str, str] = {}
     for name in _TEXT_FIELDS:
-        value = data.get(name, "")
+        value = data.get(name)
         if value is None:
-            value = ""
+            continue
         if not isinstance(value, str):
             raise CaptureUsage(f"{name} must be a string")
         fields[name] = value
-    bundle = fields.pop("bundle") or "episodic"
+    bundle = fields.pop("bundle", "") or "episodic"
     return CaptureCall(trigger=trigger, bundle=bundle, **fields)
 
 
@@ -270,6 +286,25 @@ def _write_root(layers: _Layers, bundle: str) -> Path | Refused:
     return root
 
 
+def _evidence(call: CaptureCall) -> dict[str, str]:
+    excerpt, ref, version = call.evidence_excerpt, call.evidence_ref, call.evidence_version
+    if excerpt is not None:
+        if ref is not None or version is not None:
+            raise CaptureUsage("give an evidence excerpt or a versioned reference, not both")
+        if not excerpt.strip() or len(excerpt) > MAX_EXCERPT:
+            raise CaptureUsage(f"evidence_excerpt must be nonblank and at most {MAX_EXCERPT} characters")
+        evidence = {"kind": "excerpt", "excerpt": excerpt}
+    elif ref is not None or version is not None:
+        if not ref or not ref.strip() or not version or not version.strip():
+            raise CaptureUsage("a reference needs both evidence_ref and evidence_version")
+        evidence = {"kind": "reference", "ref": ref, "version": version}
+    else:
+        evidence = {"kind": "caller-account"}
+    if call.source_by:
+        evidence["by"] = call.source_by
+    return evidence
+
+
 def _admit(call: CaptureCall, verifier_required: bool) -> _Write:
     if call.key in _RESERVED_KEYS or _KEY.fullmatch(call.key) is None:
         raise CaptureUsage("key must be a lowercase slug inside the episodic bundle")
@@ -290,7 +325,7 @@ def _admit(call: CaptureCall, verifier_required: bool) -> _Write:
         title=call.title,
         description=call.description,
         statement=call.statement,
-        source=_Source(call.source_id, call.source_resource),
+        source=_Source(call.source_id, call.source_resource, _evidence(call)),
         verified_by=call.verified_by,
         at=_clock(call.at),
         invoked_by=call.invoked_by,
@@ -312,8 +347,13 @@ def _clock(value: str) -> str:
 def _apply(project: Path, root: Path, write: _Write) -> Recorded:
     destination = _occurrence_path(root, write.key, write.source.id)
     existing = load_correction(root, write.key)
-    if existing is not None and any(source.id == write.source.id for source in existing.sources):
-        return _recorded("present", project, _present_path(root, write.key, write.source.id), existing)
+    if existing is not None:
+        for source in existing.sources:
+            if source.id != write.source.id:
+                continue
+            if source != write.source:
+                raise CaptureConflict(f"different evidence for {write.key}/{source.id}")
+            return _recorded("present", project, _present_path(root, write.key, source.id), existing)
     _refuse_reserved_source(write.source.id)
     if existing is not None:
         _refuse_case_conflict(write.source.id, existing.sources)
@@ -568,7 +608,11 @@ def _sources(value: object) -> tuple[_Source, ...]:
         if source_id in seen:
             raise CaptureUsage("episodic entry repeats a source id")
         seen.add(source_id)
-        sources.append(_Source(source_id, resource))
+        # Older records have a resource but no separate evidence.
+        evidence = item.get("evidence", {"kind": "caller-account"})
+        if not isinstance(evidence, dict) or not all(isinstance(v, str) for v in evidence.values()):
+            raise CaptureUsage("episodic entry has malformed evidence")
+        sources.append(_Source(source_id, resource, evidence))
     return tuple(sources)
 
 
@@ -624,7 +668,10 @@ def _render(entry: _Entry) -> str:
     ]
     for source in entry.sources:
         lines.append(f"  - id: {_quote(source.id)}")
-        lines.append(f"    resource: {_quote(source.resource)}")
+        details = yaml.safe_dump(
+            {"resource": source.resource, "evidence": source.evidence}, sort_keys=False, default_flow_style=False
+        )
+        lines.append(textwrap.indent(details.rstrip("\n"), "    "))
     lines.append("generated:")
     lines.append(f"  by: {GENERATED_BY}")
     lines.append(f"  at: {_quote(entry.generated_at)}")

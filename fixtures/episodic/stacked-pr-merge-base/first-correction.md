@@ -9,6 +9,8 @@ superseded_by: []
 sources:
   - id: "first-correction"
     resource: "Correction during a stacked pull request merge."
+    evidence:
+      kind: caller-account
 generated:
   by: process:strata-capture
   at: "2026-11-21T08:44:00Z"
