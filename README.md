@@ -210,7 +210,7 @@ go run . -store ../fixtures/okf-core.toml -config testdata/policy.json
 
 Connect an MCP client to `http://127.0.0.1:8080/mcp` with an
 `Authorization: Bearer …` header using a fixture token from the policy.
-Both seats can call `corrections_list` (no arguments) and `corrections_get`
+The two original seats can call `corrections_list` (no arguments) and `corrections_get`
 (`key`). Only a writer can call `corrections_record` (`key`, `source_id`).
 The server policy binds each approved source to its correction text, resource,
 and human verifier if it has one; the authenticated seat is recorded separately as invocation
@@ -218,6 +218,28 @@ audit in the optional episodic `invocations` field. Retrying the same key and
 source changes nothing. A distinct source adds a file and increments the count
 without replacing the original text. List and get still return one correction
 per key.
+
+A seat without `scopes` keeps only those original operations. For a scoped
+seat, all three require `episodic`. An empty list grants nothing. The new
+tools use explicit grants in the same policy file.
+
+* `strata_correct` requires a writer with `episodic` (`fixture-submit-token`).
+  Send the fields of `strata correct` with underscores, including `trigger`,
+  `key`, `source_id`, `source_resource`, `title`, `description`, `statement`
+  and any required `verified_by`. Supply `evidence_excerpt` or both
+  `evidence_ref` and `evidence_version`, plus `source_by` if known. Without
+  evidence the source is a caller account. Only the token sets `invoked_by`.
+  A conflict or writable trigger returns a tool error with `written: false`.
+* `strata_recall` takes a nonempty `scopes` list and optionally `keys` or
+  `query`. Either role can request any subset of its layers. A denied layer
+  refuses the whole request before search. For example, `fixture-recall-token`
+  can send `{"scopes":["empirical","gold","episodic"],"query":"dispatch"}`.
+  `fixture-gold-token` can ask only for `gold`.
+  `text` matches CLI output for those layers and `left_out` names omissions.
+  For included episodic items, `occurrences` separates `statement` from
+  `sources[].evidence` and names the seat in `invocations[source_id].by`.
+  This separate list gets the same character budget as the text. If it
+  stops early, the response sets `provenance_truncated`.
 
 Use a copy of `fixtures/` if you don't want writes in the checkout. Run
 `go test ./...` from `mcp/` with `python3`, `strata`, and `okf` on `PATH`.

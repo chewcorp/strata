@@ -1,5 +1,8 @@
 {
   "seats": {
+    "fixture-submit-token": {"id": "seat:submitter", "role": "writer", "scopes": ["episodic"]},
+    "fixture-recall-token": {"id": "seat:reader", "role": "reader", "scopes": ["episodic", "empirical", "gold"]},
+    "fixture-gold-token": {"id": "seat:limited", "role": "reader", "scopes": ["gold"]},
     "fixture-writer-token": {"id": "seat:fixture-writer", "role": "writer"},
     "fixture-reader-token": {"id": "seat:fixture-reader", "role": "reader"}
   },

@@ -51,7 +51,7 @@ func TestCorrectionsRegister(t *testing.T) {
 		names = append(names, tool.Name)
 	}
 	slices.Sort(names)
-	if !slices.Equal(names, []string{"corrections_get", "corrections_list", "corrections_record"}) {
+	if !slices.Equal(names, []string{"corrections_get", "corrections_list", "corrections_record", "strata_correct", "strata_recall"}) {
 		t.Fatalf("discovered %v", names)
 	}
 
