@@ -270,3 +270,19 @@ def test_mcp_provenance_follows_pack_selection_and_limit(tmp_path: Path) -> None
     assert not pack["left_out"]
     assert pack["provenance_truncated"]
     assert len(pack["occurrences"]) < 2
+
+
+def test_mcp_counts_escaped_evidence_at_the_json_boundary(tmp_path: Path) -> None:
+    import json
+    from strata._mcp import _pack
+
+    config = _choose(_project(tmp_path), ["episodic"])
+    _record(config, KEY, "one", evidence_excerpt="a" * 2000)
+    _record(config, KEY, "two", evidence_excerpt="日" * 2000)
+    args = {"scopes": ["episodic"]}
+    full = _pack(str(config), args)
+    size = len(json.dumps(full["occurrences"]))
+    assert size > 8000 and len(full["occurrences"]) == 2
+    assert _pack(str(_choose(config, ["episodic"], size)), args) == full
+    short = _pack(str(_choose(config, ["episodic"], size - 1)), args)
+    assert short["provenance_truncated"] and short["occurrences"] == full["occurrences"][:1]

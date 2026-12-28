@@ -64,7 +64,8 @@ def _pack(config: str, args: dict) -> dict:
         for key in pack.episodic_keys:
             for entry in _ranked(root, key):
                 occurrence = _public(entry, evidence=True)
-                remaining -= len(json.dumps(occurrence, ensure_ascii=False)) + 2
+                # Match the bridge JSON. Count brackets first, then ", " per extra item.
+                remaining -= len(json.dumps(occurrence)) + 2
                 if remaining < 0:
                     output["provenance_truncated"] = True
                     return output
