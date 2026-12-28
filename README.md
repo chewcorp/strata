@@ -136,6 +136,8 @@ read, and writes nothing:
 
 ```sh
 strata recall --config okf-core.toml
+strata recall --config okf-core.toml --key stacked-pr-merge-base --key org-namespace
+strata recall --config okf-core.toml --query "merge base"
 ```
 
 It reads every note in the empirical bundle, and in the gold bundle if there is
@@ -143,7 +145,25 @@ one, and every correction in the episodic bundle if there is one. It leaves out
 notes that are deprecated or superseded. Each item has its path, title, layer,
 bundle, sources and verifiers, then its text, and a correction also has its count.
 A correction that a current empirical note cites is printed once, as the note.
-Strata doesn't search or choose by task.
+If a correction has occurrences the citing notes do not list, the covering
+note shows their count under `new since note` and lists each key and source ID.
+
+Without a selection, all current items are eligible. Choose one way to narrow
+the pack:
+
+- Repeat `--key` for exact correction keys or note paths relative to their
+  bundle without `.md`. A key shared by layers selects each match.
+- Use `--query` for okf-core's lexical search across the configured layers.
+  Install the pinned wheel above in the same Python environment as strata.
+  Search builds a temporary index and leaves any project cache alone.
+
+A hit on any occurrence selects its correction, or the current note covering
+it. If several notes cover a correction, an occurrence hit selects the first
+note by path citing that source, falling back to the first covering note.
+Each covering note shows occurrences missing from all of them.
+Multiple hits on one item print it once. With no matches the command
+prints `recall: no matches` and exits 0. If even that line exceeds the limit,
+it goes to standard error.
 
 The project sets the order and the size limit in `strata.toml`, in the same
 folder as `okf-core.toml`. They have a file of their own because okf refuses a
@@ -169,7 +189,8 @@ Items that are equal on every name are sorted by path. In some gold bundles no
 note carries a `verified` field, so a project that orders by verification alone
 puts gold last.
 
-Standard output never exceeds `limit_characters`. At the first item that doesn't
+The order and limit apply only to selected items. A nonmatch is never counted
+as left out. Standard output never exceeds `limit_characters`. At the first item that doesn't
 fit, the pack stops and ends with a line saying how many items were left out.
 Their paths go to standard error, in order.
 

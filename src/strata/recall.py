@@ -7,15 +7,20 @@ has a default.
 
 from __future__ import annotations
 
+import sqlite3
+import sys
 import tomllib
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Any
 
 from strata.capture import CaptureUsage, _layers, list_corrections
 from strata.curate import _covered, _current_notes
 
 SETTINGS = "strata.toml"
+NO_MATCHES = "recall: no matches\n"
 _LAYERS = ("empirical", "gold", "episodic")
 _EMPTY = "recall: there is no memory\n"
 _CHOICES = (*_LAYERS, "verified", "count")
@@ -42,10 +47,11 @@ class _Item:
     sources: list[str]
     verified_by: list[str]
     count: int = 0
+    new: tuple[str, ...] = ()
 
 
-def recall(config_path: str | Path) -> Pack:
-    """Read every current note and correction, and return those that fit."""
+def recall(config_path: str | Path, *, keys: Sequence[str] = (), query: str | None = None) -> Pack:
+    """Return the selected current items that fit, in project order."""
     settings = _settings(config_path)
     if missing := unset(config_path):
         raise CaptureUsage(f"still to choose: {'; '.join(missing)}")
@@ -55,9 +61,14 @@ def recall(config_path: str | Path) -> Pack:
     if type(limit) is not int or limit < 1:
         raise CaptureUsage(f"limit_characters in {SETTINGS} must be a whole number above 0")
 
-    items = sorted(_items(config_path), key=lambda item: (*(_rank(item, name) for name in order), item.path))
+    if keys and query is not None:
+        raise CaptureUsage("choose either keys or a query")
+    items = _items(config_path, set(keys), query)
+    items.sort(key=lambda item: (*(_rank(item, name) for name in order), item.path))
     too_small = CaptureUsage(f"limit_characters in {SETTINGS} is too small to print anything: {limit}")
     if not items:
+        if keys or query is not None:
+            return Pack(NO_MATCHES if len(NO_MATCHES) <= limit else "", [])
         if len(_EMPTY) > limit:
             raise too_small
         return Pack(_EMPTY, [])
@@ -89,15 +100,75 @@ def _settings(config_path: str | Path) -> dict[str, Any]:
     return settings
 
 
-def _items(config_path: str | Path) -> list[_Item]:
+def _search(config_path: str | Path, query: str) -> set[Path]:
+    """Refresh okf's index outside the store, including all hits before packing."""
+    try:
+        from okf_core.config import ConfigError, load_config
+        from okf_core.search import SearchConfigError, search_concepts
+    except ImportError as exc:
+        raise CaptureUsage("query needs okf-core 0.6.0 installed alongside strata") from exc
+
+    hits: set[Path] = set()
+    try:
+        config = load_config(config_path)
+        with TemporaryDirectory() as cache:
+            for name in _LAYERS:
+                bundle = config.bundles.get(name)
+                if bundle is None or not bundle.bundle_root.exists():
+                    continue
+                temporary = bundle.model_copy(update={"okf_cache_dir": Path(cache) / name})
+                result = search_concepts(temporary, query, limit=sys.maxsize)
+                for problem in result.problems:
+                    raise CaptureUsage(f"{problem.path}: {problem.message}")
+                hits.update(hit.path for hit in result.results)
+    except (ConfigError, SearchConfigError, OSError, sqlite3.Error) as exc:
+        raise CaptureUsage(f"okf search failed: {exc}") from exc
+    return hits
+
+
+def _items(config_path: str | Path, keys: set[str], query: str | None) -> list[_Item]:
     layers = _layers(config_path)
     bundles = tomllib.loads(Path(config_path).read_text(encoding="utf-8"))["bundles"]
     for name in _LAYERS:
         if getattr(layers, name) is None and (name in bundles or name == "empirical"):
             raise CaptureUsage(f"bundle {name!r} in okf-core.toml is missing or unusable by strata")
-    items = [
+    all_items = not keys and query is None
+    hits = _search(config_path, query) if query is not None else set()
+    new: dict[Path, list[str]] = {}
+    items: list[_Item] = []
+    if layers.episodic is not None:
+        covered = _covered(layers.empirical)
+        for entry in list_corrections(layers.episodic):
+            path = layers.episodic / entry.key
+            if not path.is_dir():
+                path = layers.episodic / f"{entry.key}.md"
+            selected = all_items or entry.key in keys or path in hits
+            matched = {source.id for source in entry.sources if path / f"{source.id}.md" in hits}
+            if entry.key in covered:
+                notes, known = covered[entry.key]
+                if selected:
+                    hits.add(notes[0])
+                hits.update(known.get(source_id, notes[0]) for source_id in matched)
+                for source in entry.sources:
+                    if source.id not in known:
+                        for note in notes:
+                            new.setdefault(note, []).append(f"{entry.key}/{source.id}")
+                continue
+            if not selected and not matched:
+                continue
+            items.append(_Item(
+                layer="episodic",
+                path=path.relative_to(layers.project).as_posix(),
+                title=entry.title,
+                body=entry.statement,
+                sources=[f"{source.id}: {source.resource}" for source in entry.sources],
+                verified_by=[item.by for item in entry.verified],
+                count=len(entry.sources),
+            ))
+    items += [
         _Item(
             layer=layer,
+            new=tuple(new.get(path, ())),
             path=path.relative_to(layers.project).as_posix(),
             title=str(data.get("title", path.stem)),
             body=body or str(data.get("description", "")),
@@ -109,23 +180,8 @@ def _items(config_path: str | Path) -> list[_Item]:
         for layer, root in (("empirical", layers.empirical), ("gold", layers.gold))
         if root is not None
         for path, data, body in _current_notes(root)
+        if all_items or path in hits or path.relative_to(root).with_suffix("").as_posix() in keys
     ]
-    if layers.episodic is not None:
-        covered = _covered(layers.empirical)
-        folder = layers.episodic.relative_to(layers.project).as_posix()
-        items += [
-            _Item(
-                layer="episodic",
-                path=f"{folder}/{entry.key}" + ("" if (layers.episodic / entry.key).is_dir() else ".md"),
-                title=entry.title,
-                body=entry.statement,
-                sources=[f"{source.id}: {source.resource}" for source in entry.sources],
-                verified_by=[item.by for item in entry.verified],
-                count=len(entry.sources),
-            )
-            for entry in list_corrections(layers.episodic)
-            if entry.key not in covered
-        ]
     return items
 
 
@@ -161,5 +217,8 @@ def _render(item: _Item) -> str:
     ]
     if item.layer == "episodic":
         lines.append(f"count: {item.count}")
+    if item.new:
+        lines.append(f"new since note: {len(item.new)}")
+        lines.extend(f"- {address}" for address in item.new)
     lines += ["sources:", *(f"- {source}" for source in item.sources)] if item.sources else ["sources: none"]
     return "\n".join([*lines, "", item.body, "", ""])
