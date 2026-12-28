@@ -148,3 +148,63 @@ def test_a_bundle_strata_cannot_use_is_not_skipped(tmp_path: Path) -> None:
     config.write_text(config.read_text(encoding="utf-8").replace('root = "gold"', 'root = "../gold"'), encoding="utf-8")
     with pytest.raises(CaptureUsage, match="'gold'"):
         recall(config)
+
+
+def test_select_current_keys_across_layers_before_the_limit(tmp_path: Path) -> None:
+    config = _choose(_store(tmp_path), ["episodic", "gold"])
+    expected = recall(config).text
+    _note(tmp_path / "empirical" / "old.md", superseded_by=["org-namespace"])
+    _note(tmp_path / "gold" / "other.md")
+    args = ("recall", "--config", str(config), "--key", "old", "--key", "upstream",
+            "--key", KEY, "--key", "org-namespace", "--key", KEY)
+    result = _cli(*args)
+    assert (result.returncode, result.stdout, result.stderr) == (0, expected, "")
+
+    _choose(config, ["episodic", "gold"], len(expected) - 1)
+    limited = _cli(*args)
+    assert limited.stdout.endswith("=== left out: 1 of 3, over the limit ===\n")
+    assert limited.stderr == "left out: empirical/org-namespace.md\n"
+
+
+def test_query_uses_all_hits_and_leaves_the_store_alone(tmp_path: Path) -> None:
+    config = _choose(_store(tmp_path), ["gold", "episodic"])
+    config.write_text(config.read_text().replace('[bundles.gold]', '[bundles.gold]\nokf_cache_dir = ".cache"'))
+    for i in range(12):
+        _note(tmp_path / "gold" / f"guide-{i}.md", title="Merge guide")
+    _note(tmp_path / "empirical" / "old.md", title="Merge", superseded_by=["guide"])
+    _note(tmp_path / "empirical" / "current.md", title="Merge")
+    before = _snapshot(tmp_path, dotfiles=True)
+    result = _cli("recall", "--config", str(config), "--query", "merge")
+    assert (result.returncode, result.stderr) == (0, "")
+    assert _paths(result.stdout) == sorted(f"gold/guide-{i}.md" for i in range(12)) + [
+        f"episodic/{KEY}", "empirical/current.md",
+    ]
+    assert _snapshot(tmp_path, dotfiles=True) == before
+    assert not (tmp_path / "gold" / ".cache").exists()
+
+
+def test_new_occurrence_selects_its_covering_note(tmp_path: Path) -> None:
+    config = _choose(_store(tmp_path), ["episodic"])
+    _adopt(config, tmp_path / "copies", KEY)
+    (tmp_path / "empirical" / f"{KEY}.md").rename(tmp_path / "empirical" / "guide.md")
+    assert "new since note" not in recall(config).text
+    _record(config, KEY, "third", statement="Watch the canary.")
+    before = _snapshot(tmp_path, dotfiles=True)
+    for args in [("--key", KEY), ("--key", "guide"), ("--query", "canary")]:
+        result = _cli("recall", "--config", str(config), *args)
+        assert (result.returncode, result.stderr) == (0, "")
+        assert _paths(result.stdout) == ["empirical/guide.md"]
+        assert f"new since note: 1\n- {KEY}/third\n" in result.stdout
+        assert result.stdout in recall(config).text
+    assert _snapshot(tmp_path, dotfiles=True) == before
+
+
+@pytest.mark.parametrize("flag", ["--key", "--query"])
+def test_no_match_is_success_even_with_a_tiny_limit(tmp_path: Path, flag: str) -> None:
+    config = _choose(_store(tmp_path), ["count"])
+    args = ("recall", "--config", str(config), flag, "absent")
+    result = _cli(*args)
+    assert (result.returncode, result.stdout, result.stderr) == (0, "recall: no matches\n", "")
+    _choose(config, ["count"], 1)
+    tiny = _cli(*args)
+    assert (tiny.returncode, tiny.stdout, tiny.stderr) == (0, "", "recall: no matches\n")

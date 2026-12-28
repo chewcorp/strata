@@ -10,7 +10,7 @@ from pathlib import Path
 from strata.capture import MAX_EXCERPT, CaptureConflict, CaptureUsage, call_from_mapping, correct, format_report
 from strata.curate import curate, format_listing, supersede
 from strata.init import init, unset
-from strata.recall import recall
+from strata.recall import NO_MATCHES, recall
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -43,6 +43,9 @@ def main(argv: list[str] | None = None) -> int:
     chosen.add_argument("--supersede", nargs=2, metavar=("OLD", "NEW"), help="propose replacing OLD with NEW")
     recall_parser = sub.add_parser("recall", help="print the project's current memory as one pack")
     recall_parser.add_argument("--config", required=True, type=Path)
+    selection = recall_parser.add_mutually_exclusive_group()
+    selection.add_argument("--key", action="append", default=[], help="select a correction or note key (repeatable)")
+    selection.add_argument("--query", help="select matches from okf-core search")
     init_parser = sub.add_parser("init", help="add the three bundles to a project's okf-core.toml")
     init_parser.add_argument("--config", type=Path, default=Path("okf-core.toml"))
     args = parser.parse_args(argv)
@@ -63,7 +66,9 @@ def main(argv: list[str] | None = None) -> int:
             sys.stdout.write(format_listing(results))
             return 0
         if args.command == "recall":
-            pack = recall(args.config)
+            pack = recall(args.config, keys=args.key, query=args.query)
+            if not pack.text:
+                sys.stderr.write(NO_MATCHES)
             sys.stdout.write(pack.text)
             # Kept off standard output, which stays within the limit.
             sys.stderr.write("".join(f"left out: {path}\n" for path in pack.left_out))
