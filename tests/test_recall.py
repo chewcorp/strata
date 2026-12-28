@@ -208,3 +208,27 @@ def test_no_match_is_success_even_with_a_tiny_limit(tmp_path: Path, flag: str) -
     _choose(config, ["count"], 1)
     tiny = _cli(*args)
     assert (tiny.returncode, tiny.stdout, tiny.stderr) == (0, "", "recall: no matches\n")
+
+
+def test_occurrence_hit_uses_first_note_citing_that_source(tmp_path: Path) -> None:
+    config = _choose(_project(tmp_path), ["empirical"])
+    for name, title in [("a", "Original"), ("z", "Canary")]:
+        _record(config, "topic", name, title=title)
+        _adopt(config, tmp_path / name, "topic")
+        (tmp_path / "empirical/topic.md").rename(tmp_path / f"empirical/{name}-guide.md")
+    _record(config, "topic", "third", title="Finch")
+
+    def query(term: str) -> str:
+        result = _cli("recall", "--config", str(config), "--query", term)
+        assert (result.returncode, result.stderr) == (0, "")
+        return result.stdout
+
+    cited = query("canary")
+    assert _paths(cited) == ["empirical/z-guide.md"]
+    assert "- z: " in cited
+    assert "new since note: 1\n- topic/third\n" in cited
+    assert recall(config, keys=["z-guide"]).text == cited
+    assert recall(config).text.count("new since note: 1\n- topic/third\n") == 2
+    uncited = query("finch")
+    assert _paths(uncited) == ["empirical/a-guide.md"]
+    assert "new since note: 1\n- topic/third\n" in uncited

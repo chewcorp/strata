@@ -158,7 +158,10 @@ the pack:
   Search builds a temporary index and leaves any project cache alone.
 
 A hit on any occurrence selects its correction, or the current note covering
-it. Multiple hits on one item print it once. With no matches the command
+it. If several notes cover a correction, an occurrence hit selects the first
+note by path citing that source, falling back to the first covering note.
+Each covering note shows occurrences missing from all of them.
+Multiple hits on one item print it once. With no matches the command
 prints `recall: no matches` and exits 0. If even that line exceeds the limit,
 it goes to standard error.
 

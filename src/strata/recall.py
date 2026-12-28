@@ -120,12 +120,7 @@ def _search(config_path: str | Path, query: str) -> set[Path]:
                 result = search_concepts(temporary, query, limit=sys.maxsize)
                 for problem in result.problems:
                     raise CaptureUsage(f"{problem.path}: {problem.message}")
-                for hit in result.results:
-                    # Each occurrence belongs to the correction printed for its directory.
-                    path = hit.path
-                    if name == "episodic" and path.parent != bundle.bundle_root:
-                        path = path.parent
-                    hits.add(path)
+                hits.update(hit.path for hit in result.results)
     except (ConfigError, SearchConfigError, OSError, sqlite3.Error) as exc:
         raise CaptureUsage(f"okf search failed: {exc}") from exc
     return hits
@@ -148,15 +143,18 @@ def _items(config_path: str | Path, keys: set[str], query: str | None) -> list[_
             if not path.is_dir():
                 path = layers.episodic / f"{entry.key}.md"
             selected = all_items or entry.key in keys or path in hits
+            matched = {source.id for source in entry.sources if path / f"{source.id}.md" in hits}
             if entry.key in covered:
-                note, known = covered[entry.key]
+                notes, known = covered[entry.key]
                 if selected:
-                    hits.add(note)
+                    hits.add(notes[0])
+                hits.update(known.get(source_id, notes[0]) for source_id in matched)
                 for source in entry.sources:
                     if source.id not in known:
-                        new.setdefault(note, []).append(f"{entry.key}/{source.id}")
+                        for note in notes:
+                            new.setdefault(note, []).append(f"{entry.key}/{source.id}")
                 continue
-            if not selected:
+            if not selected and not matched:
                 continue
             items.append(_Item(
                 layer="episodic",

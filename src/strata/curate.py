@@ -78,8 +78,8 @@ def curate(
         count = len(entry.sources)
         note, new, copied = "", 0, ""
         if entry.key in covered:
-            path, known = covered[entry.key]
-            note = path.relative_to(layers.project).as_posix()
+            paths, known = covered[entry.key]
+            note = paths[0].relative_to(layers.project).as_posix()
             new = sum(source.id not in known for source in entry.sources)
         if target is not None and (entry.key in keys or (from_count is not None and count >= from_count)):
             name = _unused(entry.key, taken)
@@ -157,9 +157,9 @@ def _current_notes(root: Path) -> Iterator[tuple[Path, dict[str, Any], str]]:
             yield path, data, body
 
 
-def _covered(root: Path) -> dict[str, tuple[Path, set[str]]]:
-    """Map each key a current note cites as a whole to that note and the source ids such notes list."""
-    found: dict[str, tuple[Path, set[str]]] = {}
+def _covered(root: Path) -> dict[str, tuple[list[Path], dict[str, Path]]]:
+    """Keep all covering notes per key and the first such note citing each source."""
+    found: dict[str, tuple[list[Path], dict[str, Path]]] = {}
     for path, data, _body in _current_notes(root):
         sources = data.get("sources")
         keys: set[str] = set()
@@ -179,8 +179,10 @@ def _covered(root: Path) -> dict[str, tuple[Path, set[str]]]:
             else:
                 keys.add(key)
         for key in keys:
-            _first, known = found.setdefault(key, (path, set()))
-            known |= records.get(key, set()) | ids
+            paths, known = found.setdefault(key, ([], {}))
+            paths.append(path)
+            for source_id in records.get(key, set()) | ids:
+                known.setdefault(source_id, path)
     return found
 
 
