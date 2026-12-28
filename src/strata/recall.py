@@ -36,6 +36,7 @@ class Pack:
 
     text: str
     left_out: list[str]
+    episodic_keys: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -46,11 +47,14 @@ class _Item:
     body: str
     sources: list[str]
     verified_by: list[str]
+    key: str = ""
     count: int = 0
     new: tuple[str, ...] = ()
 
 
-def recall(config_path: str | Path, *, keys: Sequence[str] = (), query: str | None = None) -> Pack:
+def recall(
+    config_path: str | Path, *, keys: Sequence[str] = (), query: str | None = None, scopes: Sequence[str] = _LAYERS,
+) -> Pack:
     """Return the selected current items that fit, in project order."""
     settings = _settings(config_path)
     if missing := unset(config_path):
@@ -63,7 +67,7 @@ def recall(config_path: str | Path, *, keys: Sequence[str] = (), query: str | No
 
     if keys and query is not None:
         raise CaptureUsage("choose either keys or a query")
-    items = _items(config_path, set(keys), query)
+    items = _items(config_path, set(keys), query, set(scopes))
     items.sort(key=lambda item: (*(_rank(item, name) for name in order), item.path))
     too_small = CaptureUsage(f"limit_characters in {SETTINGS} is too small to print anything: {limit}")
     if not items:
@@ -78,7 +82,8 @@ def recall(config_path: str | Path, *, keys: Sequence[str] = (), query: str | No
         left_out = len(items) - kept
         note = f"=== left out: {left_out} of {len(items)}, over the limit ===\n" if left_out else ""
         if size + len(note) <= limit:
-            return Pack("".join(texts[:kept]) + note, [item.path for item in items[kept:]])
+            included = tuple(item.key for item in items[:kept] if item.layer == "episodic")
+            return Pack("".join(texts[:kept]) + note, [item.path for item in items[kept:]], included)
         size -= len(texts[kept - 1])
     raise too_small
 
@@ -100,7 +105,7 @@ def _settings(config_path: str | Path) -> dict[str, Any]:
     return settings
 
 
-def _search(config_path: str | Path, query: str) -> set[Path]:
+def _search(config_path: str | Path, query: str, scopes: set[str]) -> set[Path]:
     """Refresh okf's index outside the store, including all hits before packing."""
     try:
         from okf_core.config import ConfigError, load_config
@@ -113,6 +118,8 @@ def _search(config_path: str | Path, query: str) -> set[Path]:
         config = load_config(config_path)
         with TemporaryDirectory() as cache:
             for name in _LAYERS:
+                if name not in scopes:
+                    continue
                 bundle = config.bundles.get(name)
                 if bundle is None or not bundle.bundle_root.exists():
                     continue
@@ -126,18 +133,20 @@ def _search(config_path: str | Path, query: str) -> set[Path]:
     return hits
 
 
-def _items(config_path: str | Path, keys: set[str], query: str | None) -> list[_Item]:
+def _items(config_path: str | Path, keys: set[str], query: str | None, scopes: set[str]) -> list[_Item]:
     layers = _layers(config_path)
     bundles = tomllib.loads(Path(config_path).read_text(encoding="utf-8"))["bundles"]
+    if not scopes or not scopes.issubset(_LAYERS):
+        raise CaptureUsage("choose at least one known layer")
     for name in _LAYERS:
-        if getattr(layers, name) is None and (name in bundles or name == "empirical"):
+        if name in scopes and getattr(layers, name) is None and (name in bundles or name == "empirical"):
             raise CaptureUsage(f"bundle {name!r} in okf-core.toml is missing or unusable by strata")
     all_items = not keys and query is None
-    hits = _search(config_path, query) if query is not None else set()
+    hits = _search(config_path, query, scopes) if query is not None else set()
     new: dict[Path, list[str]] = {}
     items: list[_Item] = []
-    if layers.episodic is not None:
-        covered = _covered(layers.empirical)
+    if "episodic" in scopes and layers.episodic is not None:
+        covered = _covered(layers.empirical) if "empirical" in scopes else {}
         for entry in list_corrections(layers.episodic):
             path = layers.episodic / entry.key
             if not path.is_dir():
@@ -158,6 +167,7 @@ def _items(config_path: str | Path, keys: set[str], query: str | None) -> list[_
                 continue
             items.append(_Item(
                 layer="episodic",
+                key=entry.key,
                 path=path.relative_to(layers.project).as_posix(),
                 title=entry.title,
                 body=entry.statement,
@@ -178,7 +188,7 @@ def _items(config_path: str | Path, keys: set[str], query: str | None) -> list[_
             ],
         )
         for layer, root in (("empirical", layers.empirical), ("gold", layers.gold))
-        if root is not None
+        if layer in scopes and root is not None
         for path, data, body in _current_notes(root)
         if all_items or path in hits or path.relative_to(root).with_suffix("").as_posix() in keys
     ]

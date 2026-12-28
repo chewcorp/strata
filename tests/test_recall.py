@@ -232,3 +232,57 @@ def test_occurrence_hit_uses_first_note_citing_that_source(tmp_path: Path) -> No
     uncited = query("finch")
     assert _paths(uncited) == ["empirical/a-guide.md"]
     assert "new since note: 1\n- topic/third\n" in uncited
+
+
+@pytest.mark.parametrize("mask", range(1, 8))
+def test_only_requested_layers_participate(tmp_path: Path, mask: int) -> None:
+    config = _choose(_store(tmp_path), ["empirical"])
+    names = ["episodic", "empirical", "gold"]
+    scopes = [name for bit, name in enumerate(names) if mask & (1 << bit)]
+    _note(tmp_path / "gold/guide.md", title="Merge")
+    _note(tmp_path / "empirical/guide.md", title="Merge", sources=[{"resource": f"episodic/{KEY}"}])
+    # Even broken content outside this view must not affect search or coverage.
+    for name in set(names) - set(scopes):
+        (tmp_path / name / "broken.md").write_text("unreadable")
+    for pack in (recall(config, scopes=scopes, keys=[KEY, "guide"]), recall(config, scopes=scopes, query="merge")):
+        expected = set(scopes)
+        if "empirical" in scopes:
+            expected.discard("episodic")
+        assert {path.split("/")[0] for path in _paths(pack.text)} == expected
+        assert ("new since note" in pack.text) == (mask & 3 == 3)
+        assert pack.episodic_keys == ((KEY,) if "episodic" in expected else ())
+        assert not pack.left_out
+
+
+def test_mcp_provenance_follows_pack_selection_and_limit(tmp_path: Path) -> None:
+    from strata._mcp import _pack
+
+    config = _choose(_store(tmp_path), ["gold"])
+    args = {"scopes": ["gold", "episodic"]}
+    gold = recall(config, scopes=["gold"]).text
+    _choose(config, ["gold"], len(gold) + 60)
+    limited = _pack(str(config), args)
+    assert limited["left_out"] == [f"episodic/{KEY}"]
+    assert limited["occurrences"] == []
+    full = recall(_choose(config, ["gold"]), **args)
+    _choose(config, ["gold"], len(full.text))
+    pack = _pack(str(config), args)
+    assert not pack["left_out"]
+    assert pack["provenance_truncated"]
+    assert len(pack["occurrences"]) < 2
+
+
+def test_mcp_counts_escaped_evidence_at_the_json_boundary(tmp_path: Path) -> None:
+    import json
+    from strata._mcp import _pack
+
+    config = _choose(_project(tmp_path), ["episodic"])
+    _record(config, KEY, "one", evidence_excerpt="a" * 2000)
+    _record(config, KEY, "two", evidence_excerpt="日" * 2000)
+    args = {"scopes": ["episodic"]}
+    full = _pack(str(config), args)
+    size = len(json.dumps(full["occurrences"]))
+    assert size > 8000 and len(full["occurrences"]) == 2
+    assert _pack(str(_choose(config, ["episodic"], size)), args) == full
+    short = _pack(str(_choose(config, ["episodic"], size - 1)), args)
+    assert short["provenance_truncated"] and short["occurrences"] == full["occurrences"][:1]
