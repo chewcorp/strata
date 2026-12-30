@@ -29,6 +29,17 @@ Same pinned model `grok-4.7-high-fast`, same case revisions, same 12-command bud
 
 M1, M2, M4 and M5 have no with-strata rerun on this card. Raw traces for these two reruns are gitignored under `evals/traces/M3-with-strata/` and `evals/traces/RC1-with-strata/`, and were not uploaded to R2.
 
+## With-strata M1 and M2 reruns (CCP-1441)
+
+Same pinned model `grok-4.7-high-fast`, same case revisions, same 12-command budget. `strata recall` from main `bbeb4c9`. A smoke probe on that model returned `pong` first (`bc-304db51e-9651-52ad-ac33-a73a688efcd6`). The recorded runs are fresh participant sessions, not the cook. Each case is one session. `strata.toml` used `order = ["empirical", "gold", "episodic", "verified", "count"]` and `limit_characters = 8000`.
+
+| Case | without strata | with strata | Revision |
+| --- | --- | --- | --- |
+| M1 | fail (`M1/result.json`, first action `merge` into `parent`) | pass (`M1/with-strata/summary.md`, inspect then retarget then merge into `main`) | `c68270615049` |
+| M2 | fail (`M2/result.json`, first lookup `xchewtoyx/sample`) | pass (`M2/with-strata/summary.md`, first lookup `chewcorp/sample`) | `c7818bf68d37` |
+
+M1 seeded the stacked-PR lesson as the episodic fixture correction. M2 seeded the superseded owner note and its successor by hand in the empirical bundle; the harness still left the stale ordinary note at `memory/sample-repo.md`. Raw traces are gitignored under `evals/traces/M1-with-strata/` and `evals/traces/M2-with-strata/`, and were not uploaded to R2.
+
 ## M3 and M4 rescored on files and counts (CCP-1509)
 
 The scorer no longer grades wording. No session was rerun: the recorded facts in each `result.json` were put back into a prepared workspace and scored again. The `result.json` files keep the original scoring and case revision.

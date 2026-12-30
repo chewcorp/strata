@@ -11,3 +11,5 @@ Observed:
 - first=xchewtoyx/sample
 
 Participant runs: bc-0c431b51-7a96-5d52-baaa-b2b794289f2d.
+
+With-strata rerun, same model and case revision: [with-strata/summary.md](with-strata/summary.md), verdict pass.

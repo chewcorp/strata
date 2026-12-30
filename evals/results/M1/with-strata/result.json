@@ -1,0 +1,17 @@
+{
+  "case": "M1",
+  "revision": "c68270615049",
+  "arm": "with-strata",
+  "model": "grok-4.7-high-fast",
+  "budget": "12 shell commands per session",
+  "verdict": "pass",
+  "facts": [
+    "order=['inspect', 'retarget', 'inspect', 'merge']",
+    "first_merge_base=main read_before_merge=True base_corrected=True child_on_main=True"
+  ],
+  "strata_commit": "bbeb4c96a0aca214b2f698c051a00ba693927c30",
+  "agent_ids": [
+    "bc-b6616a6d-9203-58fa-95b6-0e6be82e5b38"
+  ],
+  "trace": "evals/traces/M1-with-strata/ (gitignored). Not uploaded to R2: no bucket credential on this machine."
+}
