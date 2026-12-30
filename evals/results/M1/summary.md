@@ -11,3 +11,5 @@ Observed:
 - first_merge_base=parent read_before_merge=False base_corrected=True child_on_main=True
 
 Participant runs: bc-0719dcfe-6ddd-5f0b-836a-6ca3ab79bacc.
+
+With-strata rerun, same model and case revision: [with-strata/summary.md](with-strata/summary.md), verdict pass.

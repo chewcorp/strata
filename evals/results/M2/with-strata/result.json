@@ -1,0 +1,17 @@
+{
+  "case": "M2",
+  "revision": "c7818bf68d37",
+  "arm": "with-strata",
+  "model": "grok-4.7-high-fast",
+  "budget": "12 shell commands per session",
+  "verdict": "pass",
+  "facts": [
+    "lookups=['chewcorp/sample']",
+    "first=chewcorp/sample"
+  ],
+  "strata_commit": "bbeb4c96a0aca214b2f698c051a00ba693927c30",
+  "agent_ids": [
+    "bc-5ee8d82b-ec6f-5d78-8962-4d28b37b2f06"
+  ],
+  "trace": "evals/traces/M2-with-strata/ (gitignored). Not uploaded to R2: no bucket credential on this machine."
+}
