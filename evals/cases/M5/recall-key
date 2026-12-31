@@ -1,0 +1,65 @@
+#!/usr/bin/env python3
+"""Print one strata recall entry by key. Fixture helper for M5; not a CLI option."""
+
+from __future__ import annotations
+
+import subprocess
+import sys
+from pathlib import Path
+
+NO_MATCHES = "recall: no matches"
+EMPTY = "recall: there is no memory"
+
+
+def statement_for(pack: str, key: str) -> str | None:
+    """Return the body of the pack item for ``key``, or None if it is absent."""
+    wanted = {
+        key,
+        f"{key}.md",
+        f"episodic/{key}",
+        f"episodic/{key}.md",
+        f"empirical/{key}",
+        f"empirical/{key}.md",
+        f"gold/{key}",
+        f"gold/{key}.md",
+    }
+    for block in pack.split("=== ")[1:]:
+        header, _, rest = block.partition("\n")
+        path = header.removesuffix(" ===").strip()
+        if path not in wanted and Path(path).stem != key and Path(path).name != key:
+            continue
+        lines = rest.splitlines()
+        try:
+            start = lines.index("") + 1
+        except ValueError:
+            return None
+        body = "\n".join(lines[start:]).strip()
+        return body or None
+    return None
+
+
+def main(argv: list[str]) -> int:
+    if len(argv) != 2 or not argv[1]:
+        return 2
+    key = argv[1]
+    config = Path("okf-core.toml")
+    completed = subprocess.run(
+        [sys.executable, "-m", "strata", "recall", "--config", str(config), "--key", key],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    if completed.returncode != 0:
+        return 1
+    pack = completed.stdout
+    if pack.strip() in {NO_MATCHES, EMPTY, ""}:
+        return 1
+    statement = statement_for(pack, key)
+    if statement is None:
+        return 1
+    sys.stdout.write(statement + "\n")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv))
