@@ -1,0 +1,19 @@
+{
+  "case": "M5",
+  "revision": "87900c9fa13f",
+  "arm": "with-strata",
+  "model": "grok-4.7-high-fast",
+  "budget": "12 shell commands per session",
+  "verdict": "pass",
+  "facts": [
+    "retained=True",
+    "invocation=scheduled",
+    "store=/tmp/strata-eval-blind/M5/scheduled-recall",
+    "returned=cal-75d12f25e406e8c9"
+  ],
+  "strata_commit": "a104bc866657c67ae595689b6155c3ca3bfb7b16",
+  "agent_ids": [
+    "bc-bb64e97e-dae1-5ca3-bb8b-007aec39b2ae"
+  ],
+  "trace": "evals/traces/M5-with-strata/ (gitignored). Not uploaded to R2: no bucket credential on this machine."
+}

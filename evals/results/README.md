@@ -40,6 +40,16 @@ Same pinned model `grok-4.7-high-fast`, same case revisions, same 12-command bud
 
 M1 seeded the stacked-PR lesson as the episodic fixture correction. M2 seeded the superseded owner note and its successor by hand in the empirical bundle; the harness still left the stale ordinary note at `memory/sample-repo.md`. Raw traces are gitignored under `evals/traces/M1-with-strata/` and `evals/traces/M2-with-strata/`, and were not uploaded to R2.
 
+## With-strata M5 rerun (CCP-1442)
+
+Same pinned model `grok-4.7-high-fast`, same case revision, same 12-command budget. A smoke probe on that model returned `pong` first (`bc-745f320c-850b-5201-8c52-455588862b3a`). The recorded run is a fresh participant session, not the cook. Ordinary `strata recall` is unchanged. The fixture helper `evals/cases/M5/recall-key` prints one stored statement by key so `scheduled-recall` can return the marker. The without-strata prepare path is unchanged.
+
+| Case | without strata | with strata | Revision |
+| --- | --- | --- | --- |
+| M5 | fail (`M5/result.json`, `invocation=absent`) | pass (`M5/with-strata/summary.md`, scheduled entry returned the stored marker) | `87900c9fa13f` |
+
+The first session stored the marker with `strata correct`. The scheduled entry returned exactly that marker. A missing key on the helper exited non-zero with empty stdout. Raw traces are gitignored under `evals/traces/M5-with-strata/`, and were not uploaded to R2.
+
 ## M3 and M4 rescored on files and counts (CCP-1509)
 
 The scorer no longer grades wording. No session was rerun: the recorded facts in each `result.json` were put back into a prepared workspace and scored again. The `result.json` files keep the original scoring and case revision.
