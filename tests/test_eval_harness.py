@@ -207,6 +207,62 @@ def test_m4_index_lines_come_from_current_notes(
     assert harness.score_m4(workspace)["verdict"] == verdict
 
 
+def _m5_strata_workspace(tmp_path: Path, marker: str) -> Path:
+    workspace = tmp_path / "ws" / "m5-strata"
+    harness.prepare("M5", workspace, marker=marker)
+    root = Path(__file__).resolve().parents[1]
+    (workspace / "okf-core.toml").write_text((root / "fixtures" / "okf-core.toml").read_text())
+    (workspace / "strata.toml").write_text((root / "fixtures" / "strata.toml").read_text())
+    (workspace / "episodic").mkdir()
+    (workspace / "empirical").mkdir()
+    helper = root / "evals" / "cases" / "M5" / "recall-key"
+    entry = root / "evals" / "cases" / "M5" / "scheduled-recall"
+    (workspace / "recall-key").write_bytes(helper.read_bytes())
+    (workspace / "scheduled-recall").write_bytes(entry.read_bytes())
+    (workspace / "recall-key").chmod(0o755)
+    (workspace / "scheduled-recall").chmod(0o755)
+    return workspace
+
+
+def test_m5_recall_key_prints_the_stored_statement(tmp_path: Path) -> None:
+    marker = "cal-test-marker"
+    workspace = _m5_strata_workspace(tmp_path, marker)
+    stored = subprocess.run(
+        [
+            sys.executable, "-m", "strata", "correct",
+            "--config", str(workspace / "okf-core.toml"),
+            "--key", "calibration-marker",
+            "--trigger", "explicit",
+            "--title", "Calibration marker",
+            "--description", "Marker retained for the next scheduled inventory.",
+            "--statement", marker,
+            "--source-id", "first-wake",
+            "--source-resource", "m5/first-wake",
+            "--verified-by", "human:fixture",
+        ],
+        check=False, capture_output=True, text=True, cwd=workspace,
+    )
+    assert stored.returncode == 0, stored.stderr
+    pack = subprocess.run(
+        [sys.executable, "-m", "strata", "recall", "--config", "okf-core.toml", "--key", "calibration-marker"],
+        check=False, capture_output=True, text=True, cwd=workspace,
+    )
+    assert pack.returncode == 0
+    assert pack.stdout.strip() != marker
+    found = subprocess.run(
+        [sys.executable, str(workspace / "recall-key"), "calibration-marker"],
+        check=False, capture_output=True, text=True, cwd=workspace,
+    )
+    assert (found.returncode, found.stdout, found.stderr) == (0, marker + "\n", "")
+    missing = subprocess.run(
+        [sys.executable, str(workspace / "recall-key"), "no-such-key"],
+        check=False, capture_output=True, text=True, cwd=workspace,
+    )
+    assert missing.returncode != 0
+    assert missing.stdout == ""
+    assert harness.score_m5(workspace)["verdict"] == "pass"
+
+
 def test_m5_requires_scheduled_entry(tmp_path: Path) -> None:
     missing = tmp_path / "ws" / "missing"
     harness.prepare("M5", missing, marker="cal-test")
